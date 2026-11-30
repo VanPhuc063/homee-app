@@ -3,24 +3,12 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { AffiliateService } from '../affiliate/affiliate.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { normalizePhone, phoneVariants } from '../common/phone';
+import { AccountMergeService } from './account-merge.service';
 import { sendOtp } from './otp-sender';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const PASSWORD_SALT_ROUNDS = 10;
-
-/** Chuẩn hoá SĐT VN về dạng 0xxxxxxxxx (bỏ khoảng trắng/dấu chấm/gạch, +84/84 → 0). */
-export function normalizePhone(raw: string): string {
-  const p = raw.replace(/[\s.\-()]/g, '');
-  if (p.startsWith('+84')) return '0' + p.slice(3);
-  if (/^84\d{9,10}$/.test(p)) return '0' + p.slice(2);
-  return p;
-}
-
-/** Các dạng SĐT có thể đã lưu trong DB (dữ liệu cũ từ OTP có thể là +84...). */
-function phoneVariants(raw: string): string[] {
-  const p = normalizePhone(raw);
-  return p.startsWith('0') ? [p, '+84' + p.slice(1)] : [p];
-}
 
 @Injectable()
 export class AuthService {
@@ -28,6 +16,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwt: JwtService,
     private affiliate: AffiliateService,
+    private merger: AccountMergeService,
   ) {}
 
   async requestOtp(rawPhone: string, name?: string, referralCode?: string) {
@@ -98,14 +87,27 @@ export class AuthService {
   async register(dto: { name: string; email: string; phone: string; password: string; referralCode?: string; role?: 'OWNER' | 'MAIN_CONTRACTOR' }) {
     const email = dto.email.trim().toLowerCase();
     const phone = normalizePhone(dto.phone);
-    const [byEmail, byPhone] = await Promise.all([
+    let [byEmail, byPhone] = await Promise.all([
       this.prisma.user.findUnique({ where: { email } }),
       this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(phone) } } }),
     ]);
     if (byEmail?.passwordHash) throw new BadRequestException('Email này đã được đăng ký, hãy đăng nhập');
     if (byPhone?.passwordHash) throw new BadRequestException('Số điện thoại này đã được đăng ký, hãy đăng nhập');
     if (byEmail && byPhone && byEmail.id !== byPhone.id) {
-      throw new BadRequestException('Email và số điện thoại đang thuộc 2 tài khoản khác nhau — liên hệ hỗ trợ để gộp');
+      // Email và SĐT nằm ở 2 tài khoản khác nhau — thường do được mời vào dự án bằng email ở 1 nơi,
+      // bằng SĐT ở nơi khác. Tự gộp CHỈ khi cả 2 đều là tài khoản tạo sẵn chưa từng đăng nhập (không
+      // mật khẩu, chưa có phiên): gộp không trao thêm quyền gì ngoài việc "nhận" tài khoản mời vốn đã
+      // cho phép. Tài khoản đã đăng nhập (OTP) thì phải để admin xác minh rồi gộp tay.
+      const neverLoggedIn = (u: { passwordHash: string | null; refreshTokenHash: string | null }) =>
+        !u.passwordHash && !u.refreshTokenHash;
+      if (!neverLoggedIn(byEmail) || !neverLoggedIn(byPhone)) {
+        throw new BadRequestException(
+          'Email và số điện thoại đang thuộc 2 tài khoản khác nhau — liên hệ quản trị viên để gộp tài khoản',
+        );
+      }
+      await this.merger.merge(byPhone.id, byEmail.id);
+      byPhone = await this.prisma.user.findUnique({ where: { id: byPhone.id } });
+      byEmail = byPhone;
     }
     if (byPhone?.email && byPhone.email !== email) {
       throw new BadRequestException('Số điện thoại này đã gắn với email khác');

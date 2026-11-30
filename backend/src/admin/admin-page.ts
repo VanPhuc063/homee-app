@@ -124,6 +124,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   .user-h { display:flex; align-items:center; gap:12px; padding:16px 18px; border-bottom:1px solid var(--line); }
   .user-h .avatar { width:42px; height:42px; font-size:15px; }
   .user-h b { font-size:15px; }
+  .merge { margin:0 18px 14px; padding:14px; border:1px dashed #fca5a5; border-radius:12px; background:#fffafa; }
+  .merge-list { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+  .merge-item { display:flex; gap:12px; align-items:center; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; flex-wrap:wrap; }
   .sub-h { padding:14px 18px 6px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .panels { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:18px; }
   .panel { border:1px solid var(--line); border-radius:12px; padding:14px; }
@@ -259,7 +262,7 @@ const initials = (s) => {
 };
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem('adminToken');
-let state = { tab: 'withdrawals', editTip: null, editProduct: null, editAd: null, ads: [], users: [], tips: [], products: [], loaded: {}, pending: 0, recent: [], openId: null };
+let state = { tab: 'withdrawals', editTip: null, editProduct: null, editAd: null, ads: [], users: [], tips: [], products: [], loaded: {}, pending: 0, recent: [], openId: null, mergeFor: null, mergeResults: [], mergeQ: '' };
 
 const friendlyError = (msg) => /failed to fetch|networkerror|load failed/i.test(msg || '') ? 'Không kết nối được máy chủ — kiểm tra mạng rồi thử lại.' : msg;
 // kind: 'ok' (xanh) | 'err' (đỏ) | mặc định (tối)
@@ -413,8 +416,10 @@ function userCard(u) {
   const defPlan = u.role === 'MAIN_CONTRACTOR' ? 'CONTRACTOR_MONTHLY' : 'OWNER_MONTHLY';
   const trialPlanOpts = TRIAL_PLANS.map((k) => '<option value="' + k + '"' + (k === defPlan ? ' selected' : '') + '>' + esc(PLANS[k]) + '</option>').join('');
   return '<div class="card">'
-    + '<div class="user-h"><div class="avatar">' + esc(initials(u.name)) + '</div><div style="min-width:0"><b>' + esc(u.name) + '</b> ' + roleBadge(u.role)
-    + '<div class="muted">' + [u.phone, u.email].filter(Boolean).map(esc).join(' · ') + ' · đăng ký ' + day(u.createdAt) + ' · ' + (u.loginMethod === 'PASSWORD' ? 'đăng nhập bằng mật khẩu' : 'đăng nhập bằng OTP') + '</div></div></div>'
+    + '<div class="user-h"><div class="avatar">' + esc(initials(u.name)) + '</div><div style="min-width:0;flex:1"><b>' + esc(u.name) + '</b> ' + roleBadge(u.role)
+    + '<div class="muted">' + [u.phone, u.email].filter(Boolean).map(esc).join(' · ') + ' · đăng ký ' + day(u.createdAt) + ' · ' + (u.loginMethod === 'PASSWORD' ? 'đăng nhập bằng mật khẩu' : 'chưa đặt mật khẩu (OTP / được mời)') + '</div></div>'
+    + '<button class="btn sm ghost" onclick="toggleMerge(\'' + u.id + '\')">' + (state.mergeFor === u.id ? 'Đóng gộp' : 'Gộp tài khoản') + '</button></div>'
+    + (state.mergeFor === u.id ? mergePanel(u) : '')
     + '<div class="sub-h">Gói</div>'
     + '<div class="table-wrap"><table><thead><tr><th>Gói</th><th>Nguồn</th><th>Bắt đầu</th><th>Hết hạn</th><th>Trạng thái</th><th></th></tr></thead><tbody>'
     + (u.subscriptions.length ? u.subscriptions.map((s) => '<tr><td class="cell-title">' + esc(PLANS[s.plan] || s.plan) + '</td><td>' + subSource(s) + '</td><td>' + day(s.startedAt) + '</td><td>' + (s.expiresAt ? day(s.expiresAt) : 'Vĩnh viễn') + '</td>'
@@ -439,6 +444,48 @@ function userCard(u) {
     + '<label>Số ngày (để trống = theo gói)</label><input id="gd-' + u.id + '" type="number" min="1" />'
     + '<button class="btn ghost block" style="margin-top:12px" onclick="grant(\'' + u.id + '\',this)">Tặng gói</button></div>'
     + '</div></div>';
+}
+// ---------- Gộp tài khoản ----------
+// Cùng 1 người có 2 tài khoản (VD được mời bằng email ở dự án này, bằng SĐT ở dự án khác, hoặc từng
+// đăng nhập OTP) → đăng ký báo "Email và SĐT thuộc 2 tài khoản". Admin xác minh rồi gộp tại đây.
+function toggleMerge(id) { state.mergeFor = state.mergeFor === id ? null : id; state.mergeResults = []; state.mergeQ = ''; renderSubs(); }
+function mergePanel(u) {
+  const bothNoPwd = (c) => u.loginMethod !== 'PASSWORD' && c.loginMethod !== 'PASSWORD';
+  return '<div class="merge"><b>Gộp một tài khoản khác VÀO tài khoản này</b>'
+    + '<p class="muted" style="margin:4px 0 10px">Toàn bộ dự án, lời mời, gói, hoa hồng, ảnh, bình luận… của tài khoản kia được chuyển sang <b>' + esc(u.name) + '</b>, rồi tài khoản kia bị xoá. Chỉ gộp khi đã xác minh 2 tài khoản là của cùng 1 người.</p>'
+    + '<div class="search"><div class="field">' + icon('search') + '<input id="mq" value="' + esc(state.mergeQ) + '" placeholder="SĐT, email hoặc tên của tài khoản cần gộp vào" onkeydown="if(event.key===\'Enter\')findMerge(\'' + u.id + '\')" /></div>'
+    + '<button class="btn ghost" id="mqBtn" onclick="findMerge(\'' + u.id + '\')">Tìm</button></div>'
+    + (state.mergeResults.length ? '<div class="merge-list">' + state.mergeResults.map((c, i) => '<div class="merge-item"><div style="min-width:0;flex:1"><b>' + esc(c.name) + '</b> ' + roleBadge(c.role)
+        + '<div class="muted">' + [c.phone, c.email].filter(Boolean).map(esc).join(' · ') + ' · ' + c.projects.length + ' dự án · ' + c.subscriptions.length + ' gói · ' + (c.loginMethod === 'PASSWORD' ? 'có mật khẩu' : 'chưa đặt mật khẩu') + '</div>'
+        + (bothNoPwd(c) ? '<label style="display:flex;gap:8px;align-items:center;margin:8px 0 0;font-weight:500"><input type="checkbox" id="mp-' + i + '" checked style="width:auto;min-height:0" /> Cho khách đặt mật khẩu bằng cách Đăng ký lại (đăng xuất phiên OTP cũ)</label>' : '')
+        + '</div><button class="btn sm danger" onclick="mergeInto(\'' + u.id + '\',' + i + ',this)">Gộp vào đây</button></div>').join('') + '</div>' : '')
+    + '</div>';
+}
+async function findMerge(keepId) {
+  state.mergeQ = $('mq').value.trim();
+  if (!state.mergeQ) return toast('Nhập SĐT, email hoặc tên để tìm');
+  await busy($('mqBtn'), async () => {
+    try {
+      state.mergeResults = (await api('/admin/users?q=' + encodeURIComponent(state.mergeQ))).filter((x) => x.id !== keepId);
+      if (!state.mergeResults.length) toast('Không tìm thấy tài khoản khác phù hợp');
+      renderSubs();
+    } catch (e) { toast(e.message, 'err'); }
+  }, 'Đang tìm…');
+}
+async function mergeInto(keepId, i, btn) {
+  const keep = state.users.find((x) => x.id === keepId); const drop = state.mergeResults[i];
+  const allow = $('mp-' + i) ? $('mp-' + i).checked : false;
+  if (!confirm('GỘP "' + drop.name + '" (' + [drop.phone, drop.email].filter(Boolean).join(', ') + ') VÀO "' + keep.name + '"?\n\n'
+    + drop.projects.length + ' dự án, ' + drop.subscriptions.length + ' gói và toàn bộ dữ liệu sẽ chuyển sang. Tài khoản "' + drop.name + '" sẽ bị XOÁ. Không hoàn tác được.')) return;
+  await busy(btn, async () => {
+    try {
+      const r = await api('/admin/users/merge', { method: 'POST', body: { keepId, dropId: drop.id, allowPasswordSetup: allow } });
+      const n = Object.values(r.moved).reduce((a, b) => a + b, 0);
+      toast('Đã gộp tài khoản — chuyển ' + n + ' mục dữ liệu' + (allow ? '. Khách có thể Đăng ký lại để đặt mật khẩu.' : ''), 'ok');
+      state.mergeFor = null; state.mergeResults = [];
+      if (state.lastQ) { await findUsers(); } else { state.openId = keepId; await refreshSubs(); }
+    } catch (e) { toast(e.message, 'err'); }
+  }, 'Đang gộp…');
 }
 function recentTable() {
   const list = state.recent || [];

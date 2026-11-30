@@ -7,6 +7,7 @@ import {
 import { ContractType, ProjectRole, TeamType } from '@prisma/client';
 import { ActivityService } from '../activity/activity.service';
 import { AffiliateService } from '../affiliate/affiliate.service';
+import { normalizePhone, phoneVariants } from '../common/phone';
 import { CrewService } from '../crew/crew.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -733,7 +734,9 @@ export class ProjectsService {
   ) {
     // Mời bằng email (mockup 07) hoặc SĐT (luồng cũ) — cần ít nhất 1 trong 2.
     const email = dto.email?.trim().toLowerCase() || undefined;
-    const phone = dto.phone?.trim() || undefined;
+    // Chuẩn hoá SĐT ("0387 375 700", "+84387…" → "0387375700") — không thì cùng 1 người bị tạo thành
+    // nhiều tài khoản, rồi đăng ký/OTP báo trùng.
+    const phone = dto.phone?.trim() ? normalizePhone(dto.phone) : undefined;
     if (!email && !phone) throw new BadRequestException('Cần email hoặc số điện thoại');
     const actor = await this.assertCanInvite(projectId, actorId, dto.role, dto);
 
@@ -743,11 +746,15 @@ export class ProjectsService {
     // Email chưa đăng ký: tạo sẵn user chưa có mật khẩu — khi người đó đăng ký đúng email này, AuthService.register
     // nhận lại user này (đặt mật khẩu) thay vì báo trùng.
     const contact = (email ?? phone)!;
-    const user = await this.prisma.user.upsert({
-      where: email ? { email } : { phone },
-      update: {},
-      create: { email, phone: email ? undefined : phone, name: dto.name ?? contact, referralCode: referralCodeForNewUser },
-    });
+    // Tìm theo mọi dạng SĐT đã lưu (dữ liệu cũ có thể là +84… hoặc có dấu cách) trước khi tạo mới.
+    const existing = email
+      ? await this.prisma.user.findUnique({ where: { email } })
+      : await this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(phone!) } } });
+    const user =
+      existing ??
+      (await this.prisma.user.create({
+        data: { email, phone: email ? undefined : phone, name: dto.name ?? contact, referralCode: referralCodeForNewUser },
+      }));
 
     // Thầu chính mời thầu phụ thành công → tự lưu vào đội thợ riêng để tái sử dụng lần sau.
     if (actor.role === 'MAIN_CONTRACTOR' && dto.role === 'SUB_CONTRACTOR' && phone) {

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { StorageModule } from '../storage/storage.module';
 import { AdminController, AdminGuard } from './admin.controller';
@@ -6,7 +7,7 @@ import { AdminPageController } from './admin-page.controller';
 import { AdminService } from './admin.service';
 
 @Module({
-  imports: [NotificationsModule, StorageModule],
+  imports: [AuthModule, NotificationsModule, StorageModule],
   controllers: [AdminController, AdminPageController],
   providers: [AdminService, AdminGuard],
 })

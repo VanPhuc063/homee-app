@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { AdPlacement, SubscriptionPlan, WithdrawalStatus } from '@prisma/client';
 import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, Min, MinLength } from 'class-validator';
+import { AccountMergeService } from '../auth/account-merge.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -45,6 +46,15 @@ class GrantDto {
   @IsString() userId: string;
   @IsEnum(SubscriptionPlan) plan: SubscriptionPlan;
   @IsOptional() @IsInt() @Min(1) days?: number;
+}
+
+class MergeDto {
+  /// Tài khoản giữ lại (nhận toàn bộ dữ liệu).
+  @IsString() keepId: string;
+  /// Tài khoản bị gộp vào rồi xoá.
+  @IsString() dropId: string;
+  /// Khách chưa có mật khẩu: đăng xuất phiên OTP cũ để khách "Đăng ký" lại bằng email+SĐT = đặt mật khẩu.
+  @IsOptional() @IsBoolean() allowPasswordSetup?: boolean;
 }
 
 class TrialDto {
@@ -94,6 +104,7 @@ export class AdminController {
   constructor(
     private admin: AdminService,
     private storage: StorageService,
+    private merger: AccountMergeService,
   ) {}
 
   @Get('ads')
@@ -139,6 +150,12 @@ export class AdminController {
   @Get('users')
   users(@Query('q') q = '') {
     return this.admin.findUsers(q);
+  }
+
+  /** Gộp 2 tài khoản của cùng 1 người (admin đã xác minh) — xem AccountMergeService. */
+  @Post('users/merge')
+  merge(@Body() dto: MergeDto) {
+    return this.merger.merge(dto.keepId, dto.dropId, { allowPasswordSetup: dto.allowPasswordSetup });
   }
 
   @Get('users/recent')
