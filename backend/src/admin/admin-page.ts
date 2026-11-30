@@ -329,7 +329,7 @@ async function start() {
   $('login').style.display = 'none'; $('app').style.display = 'block';
   const email = sessionStorage.getItem('adminEmail') || 'Quản trị viên';
   $('meEmail').textContent = email; $('meAvatar').textContent = initials(email.split('@')[0]);
-  renderNav(); tab(state.tab); refreshPending();
+  renderNav(); applyRoute(); refreshPending();
 }
 function renderNav() {
   let group = '';
@@ -343,7 +343,42 @@ function renderNav() {
 async function refreshPending() {
   try { const l = await api('/admin/withdrawals?status=PENDING'); state.pending = l.length; renderNav(); } catch (e) {}
 }
-function tab(t) {
+// ---------- Định tuyến theo URL (#/muc?tham=so) ----------
+// Mỗi mục có địa chỉ riêng → tải lại trang / Back-Forward / gửi link đều mở đúng chỗ. Dùng hash vì
+// API admin cũng nằm dưới /admin/... (VD /admin/users) — đường dẫn thật sẽ trùng route API.
+const WSTATUS_KEYS = ['PENDING', 'PROCESSING', 'COMPLETED', 'REJECTED', 'ALL'];
+function parseHash() {
+  const [p, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  return { page: PAGES[p] ? p : 'withdrawals', params: new URLSearchParams(qs || '') };
+}
+function setHash(page, params, replace) {
+  const qs = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString() : '';
+  const h = '#/' + page + (qs ? '?' + qs : '');
+  if (location.hash !== h) history[replace ? 'replaceState' : 'pushState'](null, '', h);
+}
+// Đọc URL → đặt trạng thái → hiển thị (lúc mở trang và khi bấm Back/Forward).
+function applyRoute() {
+  const { page, params } = parseHash();
+  if (page === 'withdrawals') {
+    const st = WSTATUS_KEYS.includes(params.get('status')) ? params.get('status') : 'PENDING';
+    if (state.wFilter !== st) { state.wFilter = st; state.loaded.withdrawals = false; }
+  }
+  if (page === 'subs') {
+    const uid = params.get('user'), q = params.get('q') || '';
+    state.mergeFor = null; state.mergeResults = [];
+    if (uid) { state.openId = uid; state.lastQ = ''; state.users = null; }       // null = cần tải theo URL
+    else if (q) { state.lastQ = q; state.openId = null; state.users = null; }
+    else { state.users = []; state.lastQ = ''; state.openId = null; }
+  }
+  tab(page, true);
+}
+window.addEventListener('popstate', () => { if (token && $('app').style.display !== 'none') applyRoute(); });
+
+function tab(t, fromRoute) {
+  if (!fromRoute) {
+    setHash(t);
+    if (t === 'subs') { state.users = []; state.lastQ = ''; state.openId = null; state.mergeFor = null; }
+  }
   state.tab = t;
   document.body.classList.remove('nav-open');
   $('pageTitle').textContent = PAGES[t].title; $('pageSub').textContent = PAGES[t].sub;
@@ -357,7 +392,7 @@ async function renderWithdrawals() {
   const filter = state.wFilter || 'PENDING';
   const list = await load('withdrawals', '/admin/withdrawals' + (filter === 'ALL' ? '' : '?status=' + filter), 'renderWithdrawals()');
   if (!list) return;
-  const seg = ['PENDING','PROCESSING','COMPLETED','REJECTED','ALL'].map((s) => '<button class="' + (s === filter ? 'on' : '') + '" onclick="state.wFilter=\'' + s + '\';state.loaded.withdrawals=false;renderWithdrawals()">' + (WSTATUS[s] || 'Tất cả') + '</button>').join('');
+  const seg = ['PENDING','PROCESSING','COMPLETED','REJECTED','ALL'].map((s) => '<button class="' + (s === filter ? 'on' : '') + '" onclick="setWFilter(\'' + s + '\')">' + (WSTATUS[s] || 'Tất cả') + '</button>').join('');
   const total = list.reduce((a, w) => a + Number(w.amount || 0), 0);
   $('view').innerHTML = '<div class="card"><div class="card-h"><div class="seg">' + seg + '</div><span class="muted">' + list.length + ' yêu cầu · ' + vnd(total) + '</span></div>'
     + '<div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Người dùng</th><th>Số tiền</th><th>Tài khoản nhận</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead><tbody>'
@@ -366,6 +401,11 @@ async function renderWithdrawals() {
       + '<td><span class="badge ' + w.status + '">' + WSTATUS[w.status] + '</span></td><td><div class="actions">' + wActions(w) + '</div></td></tr>').join('')
       : emptyRow(6, 'inbox', 'Không có yêu cầu nào', filter === 'PENDING' ? 'Đã xử lý hết yêu cầu đang chờ.' : 'Thử chọn trạng thái khác.'))
     + '</tbody></table></div></div>';
+}
+function setWFilter(st) {
+  state.wFilter = st; state.loaded.withdrawals = false;
+  setHash('withdrawals', st === 'PENDING' ? null : { status: st });
+  renderWithdrawals();
 }
 function wActions(w) {
   // cls: undefined = nút viền (ghost), '' = nút chính xanh, 'danger' = nút đỏ.
@@ -483,7 +523,7 @@ async function mergeInto(keepId, i, btn) {
       const n = Object.values(r.moved).reduce((a, b) => a + b, 0);
       toast('Đã gộp tài khoản — chuyển ' + n + ' mục dữ liệu' + (allow ? '. Khách có thể Đăng ký lại để đặt mật khẩu.' : ''), 'ok');
       state.mergeFor = null; state.mergeResults = [];
-      if (state.lastQ) { await findUsers(); } else { state.openId = keepId; await refreshSubs(); }
+      if (state.lastQ) { await findUsers(); } else { state.openId = keepId; setHash('subs', { user: keepId }, true); await refreshSubs(); }
     } catch (e) { toast(e.message, 'err'); }
   }, 'Đang gộp…');
 }
@@ -509,18 +549,44 @@ async function renderSubs() {
     if (!data) return;
     state.recent = data;
   }
+  // Mở từ URL (#/subs?user=… hoặc ?q=…) → tải người dùng tương ứng.
+  if (state.users === null) {
+    const path = '/admin/users?q=' + encodeURIComponent(state.openId || state.lastQ);
+    $('view').innerHTML = loadingView();
+    try {
+      const users = await api(path);
+      if (state.tab !== 'subs') return;
+      state.users = state.openId ? users.filter((u) => u.id === state.openId) : users;
+      if (!state.users.length) toast(state.openId ? 'Không tìm thấy người dùng này (có thể đã bị gộp/xoá)' : 'Không tìm thấy người dùng phù hợp');
+    } catch (e) {
+      if (state.tab === 'subs') $('view').innerHTML = errorView(e.message, 'state.users=null;renderSubs()');
+      return;
+    }
+  }
   const searchBox = '<div class="card"><div class="card-b"><div class="search"><div class="field">' + icon('search') + '<input id="uq" placeholder="Tìm theo số điện thoại, email hoặc tên" onkeydown="if(event.key===\'Enter\')findUsers()" /></div>'
     + '<button class="btn" id="uqBtn" onclick="findUsers()">Tìm người dùng</button></div></div></div>';
-  const back = state.users.length ? '<button class="btn sm ghost" style="margin-bottom:12px" onclick="state.users=[];state.lastQ=\'\';state.openId=null;renderSubs()">← Khách mới đăng ký</button>' : '';
+  const back = state.users.length ? '<button class="btn sm ghost" style="margin-bottom:12px" onclick="backToRecent()">← Khách mới đăng ký</button>' : '';
   $('view').innerHTML = searchBox + back + (state.users.length ? state.users.map(userCard).join('') : recentTable());
   if (state.lastQ) $('uq').value = state.lastQ;
 }
-function openUser(i) { state.users = [state.recent[i]]; state.openId = state.recent[i].id; state.lastQ = ''; renderSubs(); window.scrollTo(0, 0); }
+function backToRecent() { state.users = []; state.lastQ = ''; state.openId = null; state.mergeFor = null; setHash('subs'); renderSubs(); }
+function openUser(i) {
+  state.users = [state.recent[i]]; state.openId = state.recent[i].id; state.lastQ = '';
+  setHash('subs', { user: state.openId });
+  renderSubs(); window.scrollTo(0, 0);
+}
 async function findUsers() {
   state.lastQ = $('uq').value;
   if (!state.lastQ.trim()) return toast('Nhập SĐT, email hoặc tên để tìm');
   await busy($('uqBtn'), async () => {
-    try { const users = await api('/admin/users?q=' + encodeURIComponent(state.lastQ)); if (state.tab !== 'subs') return; state.users = users; state.openId = null; if (!users.length) toast('Không tìm thấy người dùng phù hợp'); renderSubs(); }
+    try {
+      const users = await api('/admin/users?q=' + encodeURIComponent(state.lastQ));
+      if (state.tab !== 'subs') return;
+      state.users = users; state.openId = null;
+      setHash('subs', { q: state.lastQ.trim() });
+      if (!users.length) toast('Không tìm thấy người dùng phù hợp');
+      renderSubs();
+    }
     catch (e) { toast(e.message, 'err'); }
   }, 'Đang tìm…');
 }

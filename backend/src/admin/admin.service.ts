@@ -119,6 +119,8 @@ export class AdminService {
     const users = await this.prisma.user.findMany({
       where: {
         OR: [
+          // Tìm đúng theo id — dùng khi mở thẻ người dùng từ link #/subs?user=<id>.
+          ...(/^[0-9a-f-]{36}$/i.test(s) ? [{ id: s }] : []),
           { phone: { contains: s } },
           { email: { contains: s, mode: 'insensitive' } },
           { name: { contains: s, mode: 'insensitive' } },
