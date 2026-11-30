@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
+import { FilterChips } from '@/components/FilterChips';
 import { colors } from '@/theme';
 import type { Tip } from '@/types';
 
@@ -15,7 +17,8 @@ const fmtTipDate = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 export default function TipsScreen() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('Tất cả');
-  const { data: tips, isLoading } = useQuery({ queryKey: ['tips'], queryFn: () => api<Tip[]>('/content/tips') });
+  const { data: tips, isLoading, isError, error, refetch } = useQuery({ queryKey: ['tips'], queryFn: () => api<Tip[]>('/content/tips') });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -27,9 +30,11 @@ export default function TipsScreen() {
   }, [tips, search, category]);
 
   return (
-    <FlatList
+    <FlatList refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       data={filtered}
       keyExtractor={(t) => t.id}
       ListHeaderComponent={
@@ -37,18 +42,12 @@ export default function TipsScreen() {
           <Text style={styles.subtitle}>Kiến thức xây dựng</Text>
           <View style={styles.searchBox}>
             <Feather name="search" size={16} color={colors.textMuted} />
-            <TextInput style={styles.searchInput} placeholder="Tìm bài viết..." value={search} onChangeText={setSearch} />
+            <TextInput style={styles.searchInput} placeholder="Tìm bài viết..." placeholderTextColor={colors.textMuted} value={search} onChangeText={setSearch} returnKeyType="search" clearButtonMode="while-editing" />
           </View>
-          <View style={styles.catRow}>
-            {CATEGORIES.map((c) => (
-              <TouchableOpacity key={c} onPress={() => setCategory(c)}>
-                <Text style={[styles.cat, category === c && styles.catOn]}>{c}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <FilterChips options={CATEGORIES} value={category} onChange={setCategory} />
         </>
       }
-      ListEmptyComponent={!isLoading ? <Text style={styles.empty}>Chưa có bài viết nào.</Text> : null}
+      ListEmptyComponent={isLoading ? <LoadingView /> : isError ? <ErrorView error={error} onRetry={refetch} /> : <Text style={styles.empty}>Chưa có bài viết nào.</Text>}
       renderItem={({ item }) => (
         <TouchableOpacity style={styles.card} activeOpacity={0.8} onPress={() => router.push(`/tip/${item.id}`)}>
           <View style={styles.cover}>
@@ -84,9 +83,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text },
-  catRow: { flexDirection: 'row', gap: 20, marginVertical: 14, paddingHorizontal: 4 },
-  cat: { fontSize: 12, color: colors.text },
-  catOn: { color: colors.primary, fontWeight: '700' },
   card: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 12, marginBottom: 14, overflow: 'hidden' },
   cover: { height: 110, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 44 },

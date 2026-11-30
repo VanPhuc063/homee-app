@@ -2,8 +2,11 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { useAuth } from '../store/auth';
 
+// EXPO_PUBLIC_API_URL (mobile/.env, gitignored) ghi đè apiUrl production trong app.json khi dev local.
 const BASE_URL: string =
-  (Constants.expoConfig?.extra?.apiUrl as string) ?? 'http://localhost:3000';
+  process.env.EXPO_PUBLIC_API_URL ||
+  (Constants.expoConfig?.extra?.apiUrl as string) ||
+  'http://localhost:3000';
 
 async function refreshAccessToken(): Promise<string | null> {
   const { refreshToken, user, setSession, logout } = useAuth.getState();

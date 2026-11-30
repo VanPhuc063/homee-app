@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +16,7 @@ import {
 } from 'react-native';
 import { launchCamera, launchImageLibrary } from '@/imagePicker';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { DayStrip, isoDay } from '@/components/DayStrip';
 import { Feather } from '@/components/Feather';
 import { showDriveUploadError } from '@/googleDrive';
@@ -79,11 +81,12 @@ export default function MaterialLogScreen() {
     [phases],
   );
 
-  const { data: log, isLoading } = useQuery({
+  const { data: log, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['material-log', projectId, selectedDate],
     queryFn: () => api<MaterialLogData>(`/projects/${projectId}/material-logs?date=${selectedDate}`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['material-log', projectId] });
 
@@ -325,14 +328,19 @@ export default function MaterialLogScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: 40 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
       <Text style={styles.subtitle}>{subtitle}</Text>
       <View style={{ paddingHorizontal: 8 }}>
         <DayStrip selectedDate={selectedDate} onSelect={setSelectedDate} />
       </View>
 
       <View style={{ padding: 16 }}>
-        {isLoading && <ActivityIndicator color={colors.primary} />}
+        {isLoading && <LoadingView />}
+        {isError && <ErrorView error={error} onRetry={refetch} />}
 
         {log?.canSeePrice && (
           <Text style={styles.dateLine}>

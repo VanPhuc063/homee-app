@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { AiLocked, useAiUnlocked } from '@/ai/AiLocked';
 import { SummaryText } from '@/ai/SummaryText';
 import { AiPremiumPopup, useAdsAllowed } from '@/ads/Ads';
@@ -35,7 +35,7 @@ export default function ProjectDashboard() {
   const qc = useQueryClient();
   const user = useAuth((s) => s.user);
 
-  const { data: dashboard, isRefetching, refetch } = useQuery({
+  const { data: dashboard, isRefetching, refetch, isError, error } = useQuery({
     queryKey: ['dashboard', id],
     queryFn: () => api<DashboardData>(`/projects/${id}/dashboard`),
     enabled: !!id,
@@ -83,10 +83,10 @@ export default function ProjectDashboard() {
   };
 
   if (!dashboard) {
-    return (
-      <View style={[styles.container, styles.loadingContainer]}>
-        <ActivityIndicator color={colors.primary} size="large" />
-      </View>
+    return isError ? (
+      <ErrorView fullScreen error={error} onRetry={refetch} />
+    ) : (
+      <LoadingView fullScreen label="Đang tải dự án…" />
     );
   }
 

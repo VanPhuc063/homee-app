@@ -1,80 +1,272 @@
+import { ADMIN_LOGO_DATA_URI } from './admin-logo';
+
 /**
  * Trang admin 1 file — không build tool, không thư viện. Token lưu sessionStorage (tự mất khi đóng
- * tab). Mọi nội dung từ server đều được escape trước khi chèn vào HTML.
+ * tab). Mọi nội dung từ server đều được escape (esc) trước khi chèn vào HTML.
+ *
+ * Bố cục: sidebar trái (thu thành drawer trên điện thoại) + vùng nội dung có tiêu đề trang. Các
+ * mục quản lý nội dung (Bài viết/Sản phẩm/Quảng cáo) chia 2 cột: danh sách + form thêm/sửa.
  */
 export const ADMIN_HTML = String.raw`<!doctype html>
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Quản trị — Nhật Ký Thi Công</title>
+<title>Quản trị — Nhật Ký An Cư</title>
+<link rel="icon" type="image/png" href="${ADMIN_LOGO_DATA_URI}" />
 <style>
-  :root { --g:#16a34a; --gl:#f0fdf4; --t:#17202a; --m:#6b7280; --b:#e5e5e5; --r:#dc2626; --a:#b45309; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--t); background:#f7f8fa; }
-  header { background:#fff; border-bottom:1px solid var(--b); padding:12px 20px; display:flex; align-items:center; gap:16px; }
-  header h1 { font-size:16px; margin:0; color:var(--g); }
-  nav button { background:none; border:none; padding:8px 12px; font-size:14px; cursor:pointer; color:var(--m); border-radius:8px; }
-  nav button.on { background:var(--gl); color:var(--g); font-weight:700; }
-  main { max-width:1100px; margin:20px auto; padding:0 16px; }
-  .card { background:#fff; border:1px solid var(--b); border-radius:10px; padding:16px; margin-bottom:14px; }
+  :root {
+    --brand:#16a34a; --brand-600:#15803d; --brand-50:#f0fdf4; --brand-100:#dcfce7; --mint:#ecfdf5;
+    --ink:#0f172a; --ink-2:#334155; --muted:#64748b; --line:#e2e8f0; --bg:#f6f8f7; --card:#fff;
+    --red:#dc2626; --red-50:#fef2f2; --amber:#b45309; --amber-50:#fffbeb; --blue:#1d4ed8; --blue-50:#eff6ff;
+    --radius:14px; --shadow:0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.04);
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); font-size:14px; line-height:1.45; -webkit-font-smoothing:antialiased; }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  svg.i { width:18px; height:18px; flex:none; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* ---------- Đăng nhập ---------- */
+  #login { min-height:100%; display:none; align-items:center; justify-content:center; padding:24px;
+    background: radial-gradient(1200px 500px at 50% -10%, var(--brand-100), transparent 60%), var(--bg); }
+  .login-card { width:100%; max-width:380px; background:var(--card); border:1px solid var(--line); border-radius:20px; padding:32px 28px; box-shadow:0 20px 50px rgba(15,23,42,.08); }
+  .login-card img { width:64px; height:64px; border-radius:16px; display:block; margin:0 auto 14px; }
+  .login-card h1 { font-size:20px; margin:0; text-align:center; }
+  .login-card p.sub { text-align:center; color:var(--muted); margin:6px 0 22px; font-size:13px; }
+
+  /* ---------- Khung app ---------- */
+  #app { display:none; min-height:100%; }
+  .sidebar { position:fixed; inset:0 auto 0 0; width:248px; background:var(--card); border-right:1px solid var(--line); display:flex; flex-direction:column; padding:18px 14px; z-index:30; transition:transform .2s ease; }
+  .brand { display:flex; align-items:center; gap:10px; padding:4px 8px 18px; }
+  .brand img { width:38px; height:38px; border-radius:11px; }
+  .brand b { display:block; font-size:15px; }
+  .brand span { display:block; font-size:12px; color:var(--muted); }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav-label { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:14px 10px 6px; }
+  .nav button { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; padding:10px 10px; border-radius:10px; cursor:pointer; color:var(--ink-2); font-weight:500; text-align:left; min-height:42px; }
+  .nav button:hover { background:#f1f5f4; }
+  .nav button.on { background:var(--brand-50); color:var(--brand-600); font-weight:700; }
+  .nav button .count { margin-left:auto; background:var(--amber); color:#fff; font-size:11px; font-weight:700; border-radius:999px; padding:1px 7px; }
+  .side-foot { margin-top:auto; border-top:1px solid var(--line); padding-top:12px; display:flex; align-items:center; gap:10px; }
+  .avatar { width:34px; height:34px; border-radius:50%; background:var(--brand-100); color:var(--brand-600); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex:none; }
+  .side-foot .who { min-width:0; flex:1; }
+  .side-foot .who b { display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .side-foot .who span { font-size:12px; color:var(--muted); }
+  .icon-btn { width:38px; height:38px; border-radius:10px; border:1px solid var(--line); background:var(--card); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; color:var(--ink-2); flex:none; }
+  .icon-btn:hover { background:#f1f5f4; }
+
+  .main { margin-left:248px; min-height:100vh; }
+  .topbar { position:sticky; top:0; z-index:20; background:rgba(246,248,247,.85); backdrop-filter:saturate(1.4) blur(8px); border-bottom:1px solid transparent; }
+  .topbar-in { max-width:1200px; margin:0 auto; padding:18px 28px 14px; display:flex; align-items:center; gap:12px; }
+  .topbar h2 { margin:0; font-size:22px; letter-spacing:-.01em; }
+  .topbar p { margin:2px 0 0; color:var(--muted); font-size:13px; }
+  #menuBtn { display:none; }
+  #view { max-width:1200px; margin:0 auto; padding:8px 28px 48px; }
+  .scrim { display:none; }
+
+  /* ---------- Thành phần ---------- */
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); margin-bottom:16px; }
+  .card-h { display:flex; align-items:center; gap:10px; padding:16px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .card-h h3 { margin:0; font-size:15px; }
+  .card-h .muted { margin-left:auto; }
+  .card-b { padding:18px; }
+  .grid-2 { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr); gap:16px; align-items:start; }
+  .grid-2 > .sticky { position:sticky; top:84px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:150px; }
+  label { font-size:12px; font-weight:600; color:var(--ink-2); display:block; margin:12px 0 6px; }
+  .row label { margin-top:0; }
+  input, select, textarea { width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:10px; background:#fff; min-height:40px; outline:none; transition:border-color .15s, box-shadow .15s; }
+  input:focus, select:focus, textarea:focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(22,163,74,.15); }
+  textarea { min-height:110px; resize:vertical; }
+  input[type=file] { padding:7px; }
+
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:1px solid transparent; border-radius:10px; padding:0 16px; min-height:40px; font-weight:600; cursor:pointer; white-space:nowrap; background:var(--brand); color:#fff; }
+  .btn:hover { background:var(--brand-600); }
+  .btn.ghost { background:#fff; color:var(--ink-2); border-color:var(--line); }
+  .btn.ghost:hover { background:#f8fafc; }
+  .btn.danger { background:#fff; color:var(--red); border-color:#fecaca; }
+  .btn.danger:hover { background:var(--red-50); }
+  .btn.sm { min-height:32px; padding:0 10px; font-size:13px; border-radius:8px; }
+  .btn.block { width:100%; }
+  button:disabled { opacity:.6; cursor:default; }
+  .actions { display:flex; gap:6px; flex-wrap:nowrap; justify-content:flex-end; }
+
+  .table-wrap { overflow-x:auto; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--b); vertical-align:top; }
-  th { color:var(--m); font-weight:600; }
-  input, select, textarea { font:inherit; padding:8px 10px; border:1.5px solid var(--b); border-radius:8px; width:100%; }
-  textarea { min-height:90px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; }
-  .row > * { flex:1; min-width:140px; }
-  button.btn { background:var(--g); color:#fff; border:none; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; }
-  button.ghost { background:#fff; color:var(--t); border:1.5px solid var(--b); border-radius:8px; padding:6px 10px; cursor:pointer; }
-  button.danger { color:var(--r); border-color:#fecaca; }
-  .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:#f3f4f6; }
-  .PENDING { background:#fffbeb; color:var(--a); } .PROCESSING { background:#eff6ff; color:#1d4ed8; }
-  .COMPLETED, .ACTIVE { background:var(--gl); color:var(--g); } .REJECTED, .CANCELLED, .EXPIRED { background:#fef2f2; color:var(--r); }
-  .muted { color:var(--m); font-size:12px; }
-  #login { max-width:360px; margin:80px auto; }
-  #msg { position:fixed; bottom:16px; right:16px; background:var(--t); color:#fff; padding:10px 14px; border-radius:8px; display:none; font-size:13px; }
-  label { font-size:12px; color:var(--m); display:block; margin:8px 0 4px; }
+  th { text-align:left; font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); background:#f8faf9; padding:10px 14px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:12px 14px; border-bottom:1px solid #eef2f1; vertical-align:middle; }
+  tr:last-child td { border-bottom:0; }
+  tbody tr:hover { background:#fafcfb; }
+  td.num { font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; }
+  .cell-title { font-weight:600; }
+  .muted { color:var(--muted); font-size:12px; }
+  .thumb { width:56px; height:36px; object-fit:cover; border-radius:6px; background:#f1f5f9; display:block; }
+  .emoji { font-size:20px; width:36px; height:36px; border-radius:10px; background:var(--mint); display:inline-flex; align-items:center; justify-content:center; }
+
+  .badge { display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; padding:3px 9px; border-radius:999px; background:#f1f5f9; color:var(--ink-2); white-space:nowrap; }
+  .badge::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.8; }
+  .PENDING, .WAIT { background:var(--amber-50); color:var(--amber); }
+  .PROCESSING, .TRIAL { background:var(--blue-50); color:var(--blue); }
+  .COMPLETED, .ACTIVE, .RUN { background:var(--brand-50); color:var(--brand-600); }
+  .REJECTED, .CANCELLED, .EXPIRED, .OFF { background:var(--red-50); color:var(--red); }
+
+  .seg { display:inline-flex; background:#eef2f1; border-radius:10px; padding:3px; gap:2px; flex-wrap:wrap; }
+  .seg button { border:0; background:none; padding:6px 12px; border-radius:8px; cursor:pointer; color:var(--muted); font-weight:600; font-size:13px; min-height:32px; }
+  .seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(15,23,42,.08); }
+
+  .search { display:flex; gap:10px; }
+  .search .field { position:relative; flex:1; }
+  .search .field svg { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--muted); }
+  .search input { padding-left:38px; min-height:44px; }
+
+  .user-h { display:flex; align-items:center; gap:12px; padding:16px 18px; border-bottom:1px solid var(--line); }
+  .user-h .avatar { width:42px; height:42px; font-size:15px; }
+  .user-h b { font-size:15px; }
+  .sub-h { padding:14px 18px 6px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .panels { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:18px; }
+  .panel { border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .panel.trial { background:var(--mint); border-color:#bbf7d0; }
+  .panel h4 { margin:0 0 2px; font-size:14px; display:flex; align-items:center; gap:8px; }
+  .panel p { margin:0 0 10px; color:var(--muted); font-size:12px; }
+  .days { display:flex; gap:6px; flex-wrap:wrap; }
+  .days input { flex:1 1 80px; min-width:80px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chips button { flex:none; min-height:40px; }
+
+  .state { text-align:center; padding:44px 20px; color:var(--muted); }
+  .state .ic { width:48px; height:48px; border-radius:50%; margin:0 auto 12px; display:flex; align-items:center; justify-content:center; background:#f1f5f9; color:var(--muted); }
+  .state.err .ic { background:var(--red-50); color:var(--red); }
+  .state b { display:block; color:var(--ink); font-size:15px; margin-bottom:4px; }
+  .state .btn { margin-top:14px; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:sp .7s linear infinite; }
+  .state .spin { width:26px; height:26px; border-width:3px; color:var(--brand); margin-bottom:10px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .preview { margin-top:10px; border-radius:10px; max-height:140px; max-width:100%; border:1px solid var(--line); }
+  .form-actions { display:flex; gap:8px; margin-top:16px; }
+
+  #msg { position:fixed; right:20px; bottom:20px; z-index:50; display:flex; align-items:center; gap:10px; max-width:min(420px, calc(100vw - 40px)); padding:12px 16px; border-radius:12px; background:var(--ink); color:#fff; box-shadow:0 12px 30px rgba(15,23,42,.25); font-size:13px; transform:translateY(20px); opacity:0; pointer-events:none; transition:all .2s ease; }
+  #msg.show { transform:none; opacity:1; }
+  #msg.ok { background:#14532d; } #msg.err { background:#7f1d1d; }
+
+  /* ---------- Điện thoại / máy tính bảng ---------- */
+  @media (max-width: 960px) {
+    .grid-2 { grid-template-columns:1fr; }
+    .grid-2 > .sticky { position:static; order:-1; }
+    .panels { grid-template-columns:1fr; }
+  }
+  @media (max-width: 860px) {
+    .sidebar { transform:translateX(-100%); box-shadow:none; }
+    body.nav-open .sidebar { transform:none; box-shadow:0 0 40px rgba(15,23,42,.2); }
+    body.nav-open .scrim { display:block; position:fixed; inset:0; background:rgba(15,23,42,.35); z-index:25; }
+    .main { margin-left:0; }
+    #menuBtn { display:inline-flex; }
+    .topbar-in { padding:14px 16px 10px; }
+    .topbar h2 { font-size:18px; }
+    #view { padding:6px 16px 40px; }
+    .card-b { padding:14px; }
+    .search { flex-direction:column; }
+    /* Bảng → thẻ: cuộn ngang trên điện thoại làm khuất cột thao tác. Nhãn lấy từ data-label do
+       labelTables() gắn tự động theo tiêu đề cột. */
+    .table-wrap { overflow:visible; }
+    table thead { display:none; }
+    table, tbody, tr, td { display:block; width:100%; }
+    tbody tr { padding:10px 2px; border-bottom:1px solid var(--line); }
+    tbody tr:last-child { border-bottom:0; }
+    /* Lưới 2 cột: nhãn trái, nội dung (có thể nhiều dòng: tên + email…) xếp dọc, canh phải. */
+    td { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:14px; justify-items:end; align-items:center; padding:6px 14px; border:0; text-align:right; }
+    td::before { content:attr(data-label); grid-column:1; grid-row:1 / span 6; justify-self:start; align-self:start; font-size:12px; color:var(--muted); font-weight:600; padding-top:2px; }
+    td > * { grid-column:2; }
+    td[data-label=""] { grid-template-columns:1fr; justify-items:start; }
+    td[data-label=""]::before, td[colspan]::before { display:none; }
+    td[colspan] { display:block; }
+    td .actions { justify-content:flex-end; flex-wrap:wrap; }
+  }
 </style>
 </head>
 <body>
-<div id="login" class="card" style="display:none">
-  <h2 style="margin-top:0">Đăng nhập quản trị</h2>
-  <label>Email</label><input id="em" type="email" autocomplete="username" />
-  <label>Mật khẩu</label><input id="pw" type="password" autocomplete="current-password" />
-  <p><button class="btn" onclick="login()">Đăng nhập</button></p>
-  <p class="muted">Chỉ email nằm trong ADMIN_EMAILS trên server mới vào được.</p>
+<div id="login">
+  <div class="login-card">
+    <img src="${ADMIN_LOGO_DATA_URI}" alt="Nhật Ký An Cư" />
+    <h1>Nhật Ký An Cư</h1>
+    <p class="sub">Trang quản trị — chỉ dành cho quản trị viên</p>
+    <label for="em">Email</label><input id="em" type="email" autocomplete="username" placeholder="admin@email.com" />
+    <label for="pw">Mật khẩu</label><input id="pw" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" onkeydown="if(event.key==='Enter')login()" />
+    <button class="btn block" id="loginBtn" style="margin-top:18px;min-height:44px" onclick="login()">Đăng nhập</button>
+    <p class="muted" style="text-align:center;margin:14px 0 0">Chỉ email nằm trong ADMIN_EMAILS trên server mới vào được.</p>
+  </div>
 </div>
-<div id="app" style="display:none">
-  <header>
-    <h1>Quản trị</h1>
-    <nav>
-      <button data-t="withdrawals" onclick="tab('withdrawals')">Rút tiền</button>
-      <button data-t="subs" onclick="tab('subs')">Gói của user</button>
-      <button data-t="tips" onclick="tab('tips')">Bài viết</button>
-      <button data-t="products" onclick="tab('products')">Sản phẩm</button>
-      <button data-t="ads" onclick="tab('ads')">Quảng cáo</button>
-    </nav>
-    <span style="flex:1"></span>
-    <button class="ghost" onclick="logout()">Đăng xuất</button>
-  </header>
-  <main id="view"></main>
+
+<div id="app">
+  <aside class="sidebar" aria-label="Điều hướng">
+    <div class="brand"><img src="${ADMIN_LOGO_DATA_URI}" alt="" /><div><b>Nhật Ký An Cư</b><span>Quản trị hệ thống</span></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="avatar" id="meAvatar">A</div>
+      <div class="who"><b id="meEmail">Quản trị viên</b><span>Quản trị viên</span></div>
+      <button class="icon-btn" title="Đăng xuất" aria-label="Đăng xuất" onclick="logout()"><svg class="i" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></button>
+    </div>
+  </aside>
+  <div class="scrim" onclick="document.body.classList.remove('nav-open')"></div>
+  <div class="main">
+    <div class="topbar"><div class="topbar-in">
+      <button class="icon-btn" id="menuBtn" aria-label="Mở menu" onclick="document.body.classList.add('nav-open')"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div><h2 id="pageTitle"></h2><p id="pageSub"></p></div>
+    </div></div>
+    <main id="view"></main>
+  </div>
 </div>
-<div id="msg"></div>
+<div id="msg" role="status" aria-live="polite"></div>
+
 <script>
 const PLANS = {
   OWNER_MONTHLY:'Chủ nhà — Theo tháng', OWNER_6MONTH:'Chủ nhà — 6 tháng', OWNER_9MONTH:'Chủ nhà — 9 tháng', OWNER_12MONTH:'Chủ nhà — 12 tháng',
   CONTRACTOR_MONTHLY:'Nhà thầu — Theo tháng', CONTRACTOR_10PROJECTS:'Nhà thầu — 10 dự án', CONTRACTOR_YEARLY:'Nhà thầu — Gói năm', AI_PREMIUM:'AI Premium',
 };
+const SUBSTATUS = { ACTIVE:'Đang dùng', EXPIRED:'Hết hạn', CANCELLED:'Đã huỷ' };
 const WSTATUS = { PENDING:'Chờ xử lý', PROCESSING:'Đang xử lý', COMPLETED:'Đã chuyển', REJECTED:'Từ chối' };
+const ICON = {
+  wallet:'<path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>',
+  crown:'<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7z"/><path d="M5 20h14"/>',
+  book:'<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  bag:'<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  mega:'<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  alert:'<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+  gift:'<path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
+  spark:'<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  user:'<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+};
+const icon = (n, size) => '<svg class="i" viewBox="0 0 24 24"' + (size ? ' style="width:' + size + 'px;height:' + size + 'px"' : '') + '>' + ICON[n] + '</svg>';
+const PAGES = {
+  withdrawals: { title:'Rút tiền', sub:'Duyệt yêu cầu rút hoa hồng Affiliate của người dùng.', icon:'wallet', group:'Vận hành' },
+  subs: { title:'Người dùng & gói', sub:'Khách mới đăng ký, vai trò, dự án đang dùng thử — kích hoạt dùng thử, tặng hoặc huỷ gói.', icon:'crown', group:'Vận hành' },
+  tips: { title:'Bài viết', sub:'Nội dung tab Thông tin trong app.', icon:'book', group:'Nội dung' },
+  products: { title:'Sản phẩm', sub:'Shop vật dụng + link Shopee affiliate.', icon:'bag', group:'Nội dung' },
+  ads: { title:'Quảng cáo', sub:'Popup và banner hiển thị trong app.', icon:'mega', group:'Nội dung' },
+};
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
 const vnd = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
 const day = (d) => d ? new Date(d).toLocaleDateString('vi-VN') : '—';
+// Bỏ phần trong ngoặc ("Anh Minh (Chủ nhà)") và ký tự không phải chữ, lấy chữ đầu của 2 từ cuối.
+const initials = (s) => {
+  const words = String(s || '').replace(/\(.*?\)/g, ' ').split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+  return (words.slice(-2).map((w) => w[0]).join('') || '?').toUpperCase();
+};
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem('adminToken');
-let state = { tab: 'withdrawals', editTip: null, editProduct: null, editAd: null, ads: [], users: [], tips: [], products: [] };
+let state = { tab: 'withdrawals', editTip: null, editProduct: null, editAd: null, ads: [], users: [], tips: [], products: [], loaded: {}, pending: 0, recent: [], openId: null };
 
-function toast(t) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(m._t); m._t = setTimeout(() => m.style.display = 'none', 3000); }
+const friendlyError = (msg) => /failed to fetch|networkerror|load failed/i.test(msg || '') ? 'Không kết nối được máy chủ — kiểm tra mạng rồi thử lại.' : msg;
+// kind: 'ok' (xanh) | 'err' (đỏ) | mặc định (tối)
+function toast(t, kind) {
+  const m = $('msg'); m.textContent = friendlyError(t); m.className = 'show ' + (kind || '');
+  clearTimeout(m._t); m._t = setTimeout(() => (m.className = kind || ''), 3200);
+}
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -88,161 +280,340 @@ async function api(path, opts = {}) {
   return data;
 }
 
-async function login() {
-  try {
-    const r = await api('/auth/login', { method: 'POST', body: { email: $('em').value.trim(), password: $('pw').value } });
-    token = r.accessToken; sessionStorage.setItem('adminToken', token);
-    await api('/admin/me');
-    start();
-  } catch (e) { token = null; sessionStorage.removeItem('adminToken'); toast(e.message); }
+// Khoá nút trong lúc chờ server (chống bấm 2 lần → VD tặng 2 gói, chuyển trạng thái 2 lần).
+async function busy(btn, fn, label) {
+  if (btn && btn.disabled) return;
+  const html = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>' + (label || 'Đang xử lý…'); }
+  try { return await fn(); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = html; } }
 }
-function logout() { token = null; sessionStorage.removeItem('adminToken'); $('app').style.display = 'none'; $('login').style.display = 'block'; }
+const loadingView = (t) => '<div class="card state"><span class="spin"></span><div>' + (t || 'Đang tải…') + '</div></div>';
+const errorView = (msg, retry) => '<div class="card state err"><div class="ic">' + icon('alert', 22) + '</div><b>Không tải được dữ liệu</b><div>' + esc(friendlyError(msg)) + '</div><button class="btn" onclick="' + retry + '">Thử lại</button></div>';
+const emptyRow = (cols, ic, title, sub) => '<tr><td colspan="' + cols + '"><div class="state" style="padding:28px 8px"><div class="ic">' + icon(ic, 22) + '</div><b>' + title + '</b><div>' + (sub || '') + '</div></div></td></tr>';
+// Tải dữ liệu cho 1 tab: lần đầu hiện "Đang tải…", lỗi thì thẻ lỗi + Thử lại. Trả null nếu lỗi
+// hoặc người dùng đã chuyển tab trong lúc chờ (tránh ghi đè màn hình tab mới).
+async function load(tabName, path, retry) {
+  if (!state.loaded[tabName]) $('view').innerHTML = loadingView();
+  try {
+    const data = await api(path);
+    if (state.tab !== tabName) return null;
+    state.loaded[tabName] = true;
+    return data;
+  } catch (e) {
+    if (state.tab === tabName) { $('view').innerHTML = errorView(e.message, retry); state.loaded[tabName] = false; }
+    return null;
+  }
+}
+
+// ---------- Khung: đăng nhập, điều hướng ----------
+async function login() {
+  await busy($('loginBtn'), async () => {
+    try {
+      const r = await api('/auth/login', { method: 'POST', body: { identifier: $('em').value.trim(), password: $('pw').value } });
+      token = r.accessToken; sessionStorage.setItem('adminToken', token);
+      sessionStorage.setItem('adminEmail', (r.user && r.user.email) || $('em').value.trim());
+      await api('/admin/me');
+      await start();
+    } catch (e) { token = null; sessionStorage.removeItem('adminToken'); toast(e.message, 'err'); }
+  }, 'Đang đăng nhập…');
+}
+function logout() {
+  token = null; state.loaded = {}; sessionStorage.removeItem('adminToken');
+  $('app').style.display = 'none'; $('login').style.display = 'flex';
+}
 async function start() {
   try { await api('/admin/me'); } catch (e) { return logout(); }
-  $('login').style.display = 'none'; $('app').style.display = 'block'; tab(state.tab);
+  $('login').style.display = 'none'; $('app').style.display = 'block';
+  const email = sessionStorage.getItem('adminEmail') || 'Quản trị viên';
+  $('meEmail').textContent = email; $('meAvatar').textContent = initials(email.split('@')[0]);
+  renderNav(); tab(state.tab); refreshPending();
+}
+function renderNav() {
+  let group = '';
+  $('nav').innerHTML = Object.entries(PAGES).map(([k, p]) => {
+    const head = p.group !== group ? '<div class="nav-label">' + (group = p.group) + '</div>' : '';
+    const count = k === 'withdrawals' && state.pending ? '<span class="count">' + state.pending + '</span>' : '';
+    return head + '<button data-t="' + k + '" class="' + (state.tab === k ? 'on' : '') + '" onclick="tab(\'' + k + '\')">' + icon(p.icon) + '<span>' + p.title + '</span>' + count + '</button>';
+  }).join('');
+}
+// Số yêu cầu rút tiền đang chờ — hiện trên menu để admin không bỏ sót.
+async function refreshPending() {
+  try { const l = await api('/admin/withdrawals?status=PENDING'); state.pending = l.length; renderNav(); } catch (e) {}
 }
 function tab(t) {
   state.tab = t;
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  document.body.classList.remove('nav-open');
+  $('pageTitle').textContent = PAGES[t].title; $('pageSub').textContent = PAGES[t].sub;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   ({ withdrawals: renderWithdrawals, subs: renderSubs, tips: renderTips, products: renderProducts, ads: renderAds })[t]();
+  window.scrollTo(0, 0);
 }
 
 // ---------- Rút tiền ----------
 async function renderWithdrawals() {
   const filter = state.wFilter || 'PENDING';
-  const list = await api('/admin/withdrawals' + (filter === 'ALL' ? '' : '?status=' + filter)).catch((e) => (toast(e.message), []));
-  const opts = ['PENDING','PROCESSING','COMPLETED','REJECTED','ALL'].map((s) => '<option value="' + s + '"' + (s === filter ? ' selected' : '') + '>' + (WSTATUS[s] || 'Tất cả') + '</option>').join('');
-  $('view').innerHTML = '<div class="card"><div class="row" style="align-items:center"><h3 style="margin:0">Yêu cầu rút tiền</h3><select style="max-width:200px" onchange="state.wFilter=this.value;renderWithdrawals()">' + opts + '</select></div></div>'
-    + '<div class="card"><table><tr><th>Ngày</th><th>User</th><th>Số tiền</th><th>Ngân hàng</th><th>Trạng thái</th><th></th></tr>'
-    + (list.length ? list.map((w) => '<tr><td>' + day(w.createdAt) + '</td><td>' + esc(w.user.name) + '<div class="muted">' + esc(w.user.phone || w.user.email || '') + '</div></td>'
-      + '<td><b>' + vnd(w.amount) + '</b></td><td>' + esc(w.bankName) + '<div class="muted">' + esc(w.bankAccount) + (w.accountHolder ? ' — ' + esc(w.accountHolder) : '') + '</div></td>'
-      + '<td><span class="badge ' + w.status + '">' + WSTATUS[w.status] + '</span></td><td>' + wActions(w) + '</td></tr>').join('')
-      : '<tr><td colspan="6" class="muted">Không có yêu cầu nào.</td></tr>')
-    + '</table></div>';
+  const list = await load('withdrawals', '/admin/withdrawals' + (filter === 'ALL' ? '' : '?status=' + filter), 'renderWithdrawals()');
+  if (!list) return;
+  const seg = ['PENDING','PROCESSING','COMPLETED','REJECTED','ALL'].map((s) => '<button class="' + (s === filter ? 'on' : '') + '" onclick="state.wFilter=\'' + s + '\';state.loaded.withdrawals=false;renderWithdrawals()">' + (WSTATUS[s] || 'Tất cả') + '</button>').join('');
+  const total = list.reduce((a, w) => a + Number(w.amount || 0), 0);
+  $('view').innerHTML = '<div class="card"><div class="card-h"><div class="seg">' + seg + '</div><span class="muted">' + list.length + ' yêu cầu · ' + vnd(total) + '</span></div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Người dùng</th><th>Số tiền</th><th>Tài khoản nhận</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead><tbody>'
+    + (list.length ? list.map((w) => '<tr><td>' + day(w.createdAt) + '</td><td><div class="cell-title">' + esc(w.user.name) + '</div><div class="muted">' + esc(w.user.phone || w.user.email || '') + '</div></td>'
+      + '<td class="num">' + vnd(w.amount) + '</td><td>' + esc(w.bankName) + '<div class="muted">' + esc(w.bankAccount) + (w.accountHolder ? ' — ' + esc(w.accountHolder) : '') + '</div></td>'
+      + '<td><span class="badge ' + w.status + '">' + WSTATUS[w.status] + '</span></td><td><div class="actions">' + wActions(w) + '</div></td></tr>').join('')
+      : emptyRow(6, 'inbox', 'Không có yêu cầu nào', filter === 'PENDING' ? 'Đã xử lý hết yêu cầu đang chờ.' : 'Thử chọn trạng thái khác.'))
+    + '</tbody></table></div></div>';
 }
 function wActions(w) {
-  const b = (s, label, cls) => '<button class="ghost ' + (cls || '') + '" onclick="setW(\'' + w.id + '\',\'' + s + '\')">' + label + '</button> ';
-  if (w.status === 'PENDING') return b('PROCESSING','Đang xử lý') + b('COMPLETED','Đã chuyển') + b('REJECTED','Từ chối','danger');
-  if (w.status === 'PROCESSING') return b('COMPLETED','Đã chuyển') + b('REJECTED','Từ chối','danger');
-  return '';
+  // cls: undefined = nút viền (ghost), '' = nút chính xanh, 'danger' = nút đỏ.
+  const b = (s, label, cls) => '<button class="btn sm ' + (cls === undefined ? 'ghost' : cls) + '" onclick="setW(\'' + w.id + '\',\'' + s + '\',this)">' + label + '</button>';
+  if (w.status === 'PENDING') return b('PROCESSING','Đang xử lý') + b('COMPLETED','Đã chuyển','') + b('REJECTED','Từ chối','danger');
+  if (w.status === 'PROCESSING') return b('COMPLETED','Đã chuyển','') + b('REJECTED','Từ chối','danger');
+  return '<span class="muted">—</span>';
 }
-async function setW(id, status) {
+async function setW(id, status, btn) {
   if (status === 'REJECTED' && !confirm('Từ chối yêu cầu này? Số tiền sẽ hoàn lại số dư của user.')) return;
   if (status === 'COMPLETED' && !confirm('Xác nhận ĐÃ CHUYỂN KHOẢN cho user?')) return;
-  try { await api('/admin/withdrawals/' + id, { method: 'PATCH', body: { status } }); toast('Đã cập nhật'); renderWithdrawals(); } catch (e) { toast(e.message); }
+  // Khoá cả hàng: bấm "Đã chuyển" rồi "Từ chối" liền nhau cũng là gửi 2 lệnh mâu thuẫn.
+  const row = btn && btn.closest('tr'); if (row) row.querySelectorAll('button').forEach((b) => { if (b !== btn) b.disabled = true; });
+  await busy(btn, async () => {
+    try { await api('/admin/withdrawals/' + id, { method: 'PATCH', body: { status } }); toast('Đã cập nhật yêu cầu', 'ok'); refreshPending(); await renderWithdrawals(); }
+    catch (e) { toast(e.message, 'err'); if (row) row.querySelectorAll('button').forEach((b) => (b.disabled = false)); }
+  });
 }
 
 // ---------- Gói ----------
-function renderSubs() {
-  const planOpts = Object.entries(PLANS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('');
-  $('view').innerHTML = '<div class="card"><h3 style="margin-top:0">Tìm user</h3><div class="row"><input id="uq" placeholder="SĐT, email hoặc tên" onkeydown="if(event.key===\'Enter\')findUsers()" /><button class="btn" style="flex:0" onclick="findUsers()">Tìm</button></div></div>'
-    + state.users.map((u) => '<div class="card"><b>' + esc(u.name) + '</b> <span class="muted">' + esc(u.phone || '') + ' ' + esc(u.email || '') + ' — tạo ' + day(u.createdAt) + '</span>'
-      + '<table style="margin-top:10px"><tr><th>Gói</th><th>Nguồn</th><th>Bắt đầu</th><th>Hết hạn</th><th>Trạng thái</th><th></th></tr>'
-      + (u.subscriptions.length ? u.subscriptions.map((s) => '<tr><td>' + esc(PLANS[s.plan] || s.plan) + '</td><td>' + (s.transactionId.startsWith('admin-grant') ? 'Admin tặng' : esc(s.store)) + '</td><td>' + day(s.startedAt) + '</td><td>' + (s.expiresAt ? day(s.expiresAt) : 'Vĩnh viễn') + '</td>'
-        + '<td><span class="badge ' + s.status + '">' + esc(s.status) + '</span></td><td>' + (s.status === 'ACTIVE' ? '<button class="ghost danger" onclick="cancelSub(\'' + s.id + '\')">Huỷ</button>' : '') + '</td></tr>').join('')
-        : '<tr><td colspan="6" class="muted">Chưa có gói nào.</td></tr>')
-      + '</table><div class="row" style="margin-top:12px;align-items:end"><div><label>Tặng/gia hạn gói</label><select id="gp-' + u.id + '">' + planOpts + '</select></div>'
-      + '<div><label>Số ngày (trống = theo gói)</label><input id="gd-' + u.id + '" type="number" min="1" /></div><button class="btn" style="flex:0" onclick="grant(\'' + u.id + '\')">Tặng gói</button></div></div>').join('');
+const DEFAULT_TRIAL_DAYS = 14;
+// Gói theo tháng là đúng tinh thần "dùng thử"; vẫn cho chọn AI Premium để khách thử tính năng AI.
+const TRIAL_PLANS = ['OWNER_MONTHLY', 'CONTRACTOR_MONTHLY', 'AI_PREMIUM'];
+function subSource(s) {
+  if (s.transactionId.startsWith('admin-trial-')) return '<span class="badge TRIAL">Dùng thử</span>';
+  if (s.transactionId.startsWith('admin-grant-')) return '<span class="badge">Admin tặng</span>';
+  return '<span class="badge">' + (s.store === 'GOOGLE' ? 'Google Play' : 'App Store') + '</span>';
+}
+const ROLE = { OWNER: 'Chủ nhà', MAIN_CONTRACTOR: 'Nhà thầu', SUB_CONTRACTOR: 'Thầu phụ', SUPERVISOR: 'Giám sát' };
+const PSTATUS = { DRAFT: 'Nháp', PLANNING: 'Lập kế hoạch', ACTIVE: 'Đang thi công', HANDOVER: 'Bàn giao', DONE: 'Hoàn thành' };
+const roleBadge = (r) => r ? '<span class="badge ' + (r === 'MAIN_CONTRACTOR' ? 'PROCESSING' : 'COMPLETED') + '">' + (ROLE[r] || esc(r)) + '</span>' : '<span class="badge">Chưa rõ vai trò</span>';
+// Gói đang có hiệu lực (không tính add-on AI) — dùng cho cột "Gói" ở danh sách khách mới.
+function currentPlan(u) {
+  const now = Date.now();
+  const s = u.subscriptions.find((x) => x.status === 'ACTIVE' && (!x.expiresAt || +new Date(x.expiresAt) > now) && x.plan !== 'AI_PREMIUM');
+  if (!s) return '<span class="muted">Miễn phí</span>';
+  return esc(PLANS[s.plan]) + (s.transactionId.startsWith('admin-trial-') ? ' <span class="badge TRIAL">Dùng thử</span>' : '');
+}
+function trialCell(p) {
+  if (p.trialDaysLeft > 0) return '<span class="badge ' + (p.trialDaysLeft <= 7 ? 'WAIT' : 'RUN') + '">Còn ' + p.trialDaysLeft + ' ngày</span><div class="muted">đến ' + day(p.trialEndsAt) + '</div>';
+  if (p.readOnly === true) return '<span class="badge OFF">Hết — đang chỉ đọc</span>';
+  if (p.readOnly === false) return '<span class="badge RUN">Hết — đã có gói</span>';
+  return '<span class="muted">Theo gói của người trả tiền</span>';
+}
+function userCard(u) {
+  const planOpts = (def) => Object.entries(PLANS).map(([k, v]) => '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+  // Nhà thầu cần gói Nhà thầu mới tạo thêm được dự án — chọn sẵn cho đúng, tránh kích hoạt nhầm.
+  const defPlan = u.role === 'MAIN_CONTRACTOR' ? 'CONTRACTOR_MONTHLY' : 'OWNER_MONTHLY';
+  const trialPlanOpts = TRIAL_PLANS.map((k) => '<option value="' + k + '"' + (k === defPlan ? ' selected' : '') + '>' + esc(PLANS[k]) + '</option>').join('');
+  return '<div class="card">'
+    + '<div class="user-h"><div class="avatar">' + esc(initials(u.name)) + '</div><div style="min-width:0"><b>' + esc(u.name) + '</b> ' + roleBadge(u.role)
+    + '<div class="muted">' + [u.phone, u.email].filter(Boolean).map(esc).join(' · ') + ' · đăng ký ' + day(u.createdAt) + ' · ' + (u.loginMethod === 'PASSWORD' ? 'đăng nhập bằng mật khẩu' : 'đăng nhập bằng OTP') + '</div></div></div>'
+    + '<div class="sub-h">Gói</div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Gói</th><th>Nguồn</th><th>Bắt đầu</th><th>Hết hạn</th><th>Trạng thái</th><th></th></tr></thead><tbody>'
+    + (u.subscriptions.length ? u.subscriptions.map((s) => '<tr><td class="cell-title">' + esc(PLANS[s.plan] || s.plan) + '</td><td>' + subSource(s) + '</td><td>' + day(s.startedAt) + '</td><td>' + (s.expiresAt ? day(s.expiresAt) : 'Vĩnh viễn') + '</td>'
+      + '<td><span class="badge ' + s.status + '">' + (SUBSTATUS[s.status] || esc(s.status)) + '</span></td><td><div class="actions">' + (s.status === 'ACTIVE' ? '<button class="btn sm danger" onclick="cancelSub(\'' + s.id + '\',this)">Huỷ gói</button>' : '') + '</div></td></tr>').join('')
+      : emptyRow(6, 'crown', 'Chưa có gói nào', 'Người dùng đang ở gói miễn phí.'))
+    + '</tbody></table></div>'
+    + '<div class="sub-h">Dự án (' + u.projects.length + ')</div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Dự án</th><th>Vai trò</th><th>Trạng thái</th><th>Dùng thử miễn phí 61 ngày</th></tr></thead><tbody>'
+    + (u.projects.length ? u.projects.map((p) => '<tr><td><div class="cell-title">' + esc(p.name) + '</div>' + (p.isBillingOwner ? '<div class="muted">Người trả tiền của dự án</div>' : '') + '</td><td>' + (ROLE[p.role] || esc(p.role)) + '</td>'
+      + '<td>' + (PSTATUS[p.status] || esc(p.status)) + '</td><td>' + trialCell(p) + '</td></tr>').join('')
+      : emptyRow(4, 'inbox', 'Chưa tham gia dự án nào', u.role === 'MAIN_CONTRACTOR' ? 'Nhà thầu được tạo miễn phí dự án đầu tiên.' : 'Mỗi dự án chủ nhà tạo được dùng thử miễn phí 61 ngày.'))
+    + '</tbody></table></div>'
+    + '<div class="panels">'
+    // Kích hoạt trải nghiệm: cho khách dùng thử trước khi cài app mua qua App Store/Google Play.
+    + '<div class="panel trial"><h4>' + icon('spark', 16) + 'Kích hoạt gói trải nghiệm</h4><p>Dùng thử đủ tính năng, tự hết hạn, khách nhận thông báo trong app.</p>'
+    + '<label>Gói</label><select id="tp-' + u.id + '">' + trialPlanOpts + '</select>'
+    + '<label>Số ngày (tối đa 90)</label><div class="days"><input id="td-' + u.id + '" type="number" min="1" max="90" value="' + DEFAULT_TRIAL_DAYS + '" /><div class="chips">'
+    + [7, 14, 30].map((n) => '<button class="btn sm ghost" onclick="$(\'td-' + u.id + '\').value=' + n + '">' + n + ' ngày</button>').join('') + '</div></div>'
+    + '<button class="btn block" style="margin-top:12px" onclick="activateTrial(\'' + u.id + '\',this)">Kích hoạt dùng thử</button></div>'
+    + '<div class="panel"><h4>' + icon('gift', 16) + 'Tặng / gia hạn gói</h4><p>Khuyến mãi hoặc bù lỗi thanh toán. Không tính hoa hồng affiliate.</p>'
+    + '<label>Gói</label><select id="gp-' + u.id + '">' + planOpts(defPlan) + '</select>'
+    + '<label>Số ngày (để trống = theo gói)</label><input id="gd-' + u.id + '" type="number" min="1" />'
+    + '<button class="btn ghost block" style="margin-top:12px" onclick="grant(\'' + u.id + '\',this)">Tặng gói</button></div>'
+    + '</div></div>';
+}
+function recentTable() {
+  const list = state.recent || [];
+  return '<div class="card"><div class="card-h"><h3>Khách mới đăng ký</h3><span class="muted">' + list.length + ' người gần nhất</span>'
+    + '<button class="btn sm ghost" onclick="state.loaded.subs=false;renderSubs()">Làm mới</button></div>'
+    + '<div class="table-wrap"><table><thead><tr><th>Người dùng</th><th>Vai trò</th><th>Đăng ký</th><th>Dự án</th><th>Gói hiện tại</th><th></th></tr></thead><tbody>'
+    + (list.length ? list.map((u, i) => {
+        const trial = u.projects.filter((p) => p.isBillingOwner && p.trialDaysLeft > 0).map((p) => p.trialDaysLeft);
+        return '<tr><td><div class="cell-title">' + esc(u.name) + '</div><div class="muted">' + [u.phone, u.email].filter(Boolean).map(esc).join(' · ') + '</div></td>'
+          + '<td>' + roleBadge(u.role) + '</td><td>' + day(u.createdAt) + '<div class="muted">' + (u.loginMethod === 'PASSWORD' ? 'Mật khẩu' : 'OTP') + '</div></td>'
+          + '<td>' + u.projects.length + (trial.length ? '<div class="muted">dùng thử còn ' + Math.min(...trial) + ' ngày</div>' : '') + '</td>'
+          + '<td>' + currentPlan(u) + '</td><td><div class="actions"><button class="btn sm" onclick="openUser(' + i + ')">Xem</button></div></td></tr>';
+      }).join('')
+      : emptyRow(6, 'user', 'Chưa có người dùng nào', ''))
+    + '</tbody></table></div></div>';
+}
+async function renderSubs() {
+  // Danh sách khách mới — tải 1 lần, bấm "Làm mới" để tải lại.
+  if (!state.loaded.subs) {
+    const data = await load('subs', '/admin/users/recent?limit=30', 'renderSubs()');
+    if (!data) return;
+    state.recent = data;
+  }
+  const searchBox = '<div class="card"><div class="card-b"><div class="search"><div class="field">' + icon('search') + '<input id="uq" placeholder="Tìm theo số điện thoại, email hoặc tên" onkeydown="if(event.key===\'Enter\')findUsers()" /></div>'
+    + '<button class="btn" id="uqBtn" onclick="findUsers()">Tìm người dùng</button></div></div></div>';
+  const back = state.users.length ? '<button class="btn sm ghost" style="margin-bottom:12px" onclick="state.users=[];state.lastQ=\'\';state.openId=null;renderSubs()">← Khách mới đăng ký</button>' : '';
+  $('view').innerHTML = searchBox + back + (state.users.length ? state.users.map(userCard).join('') : recentTable());
   if (state.lastQ) $('uq').value = state.lastQ;
 }
+function openUser(i) { state.users = [state.recent[i]]; state.openId = state.recent[i].id; state.lastQ = ''; renderSubs(); window.scrollTo(0, 0); }
 async function findUsers() {
   state.lastQ = $('uq').value;
-  try { state.users = await api('/admin/users?q=' + encodeURIComponent(state.lastQ)); if (!state.users.length) toast('Không tìm thấy'); renderSubs(); } catch (e) { toast(e.message); }
+  if (!state.lastQ.trim()) return toast('Nhập SĐT, email hoặc tên để tìm');
+  await busy($('uqBtn'), async () => {
+    try { const users = await api('/admin/users?q=' + encodeURIComponent(state.lastQ)); if (state.tab !== 'subs') return; state.users = users; state.openId = null; if (!users.length) toast('Không tìm thấy người dùng phù hợp'); renderSubs(); }
+    catch (e) { toast(e.message, 'err'); }
+  }, 'Đang tìm…');
 }
-async function grant(userId) {
+// Tải lại sau khi tặng/kích hoạt/huỷ gói: theo kết quả tìm kiếm, hoặc người đang mở từ danh sách khách mới.
+async function refreshSubs() {
+  if (state.lastQ) return findUsers();
+  const recent = await api('/admin/users/recent?limit=30');
+  state.recent = recent;
+  state.users = state.openId ? recent.filter((u) => u.id === state.openId) : [];
+  renderSubs();
+}
+async function grant(userId, btn) {
   const plan = $('gp-' + userId).value; const d = $('gd-' + userId).value;
   if (!confirm('Tặng gói "' + PLANS[plan] + '" cho user này?')) return;
-  try { await api('/admin/subscriptions', { method: 'POST', body: { userId, plan, ...(d ? { days: Number(d) } : {}) } }); toast('Đã tặng gói'); findUsers(); } catch (e) { toast(e.message); }
+  await busy(btn, async () => {
+    try { await api('/admin/subscriptions', { method: 'POST', body: { userId, plan, ...(d ? { days: Number(d) } : {}) } }); toast('Đã tặng gói', 'ok'); await refreshSubs(); } catch (e) { toast(e.message, 'err'); }
+  });
 }
-async function cancelSub(id) {
+async function activateTrial(userId, btn) {
+  const plan = $('tp-' + userId).value; const d = Number($('td-' + userId).value || DEFAULT_TRIAL_DAYS);
+  if (!(d >= 1 && d <= 90)) return toast('Số ngày phải từ 1 đến 90', 'err');
+  if (!confirm('Kích hoạt dùng thử "' + PLANS[plan] + '" trong ' + d + ' ngày cho user này?')) return;
+  await busy(btn, async () => {
+    try { await api('/admin/subscriptions/trial', { method: 'POST', body: { userId, plan, days: d } }); toast('Đã kích hoạt gói trải nghiệm', 'ok'); await refreshSubs(); } catch (e) { toast(e.message, 'err'); }
+  });
+}
+async function cancelSub(id, btn) {
   if (!confirm('Huỷ gói này ngay (VD user đã được hoàn tiền)?')) return;
-  try { await api('/admin/subscriptions/' + id + '/cancel', { method: 'POST' }); toast('Đã huỷ gói'); findUsers(); } catch (e) { toast(e.message); }
+  await busy(btn, async () => {
+    try { await api('/admin/subscriptions/' + id + '/cancel', { method: 'POST' }); toast('Đã huỷ gói', 'ok'); await refreshSubs(); } catch (e) { toast(e.message, 'err'); }
+  });
+}
+
+// ---------- Khung 2 cột dùng chung cho Bài viết / Sản phẩm / Quảng cáo ----------
+function twoCol(listTitle, count, onNew, tableHtml, formTitle, formHtml) {
+  return '<div class="grid-2"><div class="card"><div class="card-h"><h3>' + listTitle + '</h3><span class="muted">' + count + ' mục</span>'
+    + '<button class="btn sm" onclick="' + onNew + '">' + icon('plus', 16) + 'Thêm mới</button></div><div class="table-wrap">' + tableHtml + '</div></div>'
+    + '<div class="card sticky"><div class="card-h"><h3>' + formTitle + '</h3></div><div class="card-b">' + formHtml + '</div></div></div>';
 }
 
 // ---------- Bài viết ----------
 async function renderTips() {
-  state.tips = await api('/admin/tips').catch((e) => (toast(e.message), []));
+  const data = await load('tips', '/admin/tips', 'renderTips()');
+  if (!data) return;
+  state.tips = data;
   const t = state.editTip || {};
   const cats = ['', 'Phần thô', 'Hoàn thiện', 'Mẹo hay'].map((c) => '<option value="' + c + '"' + (c === (t.category || '') ? ' selected' : '') + '>' + (c || '— Không —') + '</option>').join('');
-  $('view').innerHTML = '<div class="card"><h3 style="margin-top:0">' + (t.id ? 'Sửa bài viết' : 'Thêm bài viết') + '</h3>'
-    + '<label>Tiêu đề</label><input id="tt" value="' + esc(t.title) + '" />'
-    + '<div class="row"><div><label>Nhóm</label><select id="tc">' + cats + '</select></div><div><label>Emoji</label><input id="te" value="' + esc(t.emoji) + '" placeholder="💧" /></div>'
-    + '<div><label>Phút đọc</label><input id="tm" type="number" min="1" value="' + esc(t.readMinutes) + '" /></div><div><label>Mã hạng mục (tuỳ chọn)</label><input id="tp" value="' + esc(t.phaseCode) + '" placeholder="B-16" /></div></div>'
+  const table = '<table><thead><tr><th></th><th>Tiêu đề</th><th>Nhóm</th><th>Ngày</th><th></th></tr></thead><tbody>'
+    + (state.tips.length ? state.tips.map((x, i) => '<tr' + (t.id === x.id ? ' style="background:var(--brand-50)"' : '') + '><td><span class="emoji">' + esc(x.emoji || '📘') + '</span></td><td class="cell-title">' + esc(x.title) + '</td><td>' + (x.category ? '<span class="badge">' + esc(x.category) + '</span>' : '<span class="muted">—</span>') + '</td><td>' + day(x.createdAt) + '</td>'
+      + '<td><div class="actions"><button class="btn sm ghost" onclick="state.editTip=state.tips[' + i + '];renderTips();scrollTo(0,0)">Sửa</button><button class="btn sm danger" onclick="delTip(\'' + x.id + '\',this)">Xoá</button></div></td></tr>').join('')
+      : emptyRow(5, 'book', 'Chưa có bài viết', 'Bài viết thêm ở đây sẽ hiện trong tab Thông tin của app.'))
+    + '</tbody></table>';
+  const form = '<label style="margin-top:0">Tiêu đề</label><input id="tt" value="' + esc(t.title) + '" placeholder="VD: 5 sai lầm khi chống thấm WC" />'
+    + '<div class="row" style="margin-top:12px"><div><label>Nhóm</label><select id="tc">' + cats + '</select></div><div style="max-width:110px"><label>Emoji</label><input id="te" value="' + esc(t.emoji) + '" placeholder="💧" /></div></div>'
+    + '<div class="row" style="margin-top:12px"><div><label>Phút đọc</label><input id="tm" type="number" min="1" value="' + esc(t.readMinutes) + '" /></div><div><label>Mã hạng mục</label><input id="tp" value="' + esc(t.phaseCode) + '" placeholder="B-16 (tuỳ chọn)" /></div></div>'
     + '<label>Nội dung</label><textarea id="tb">' + esc(t.body) + '</textarea>'
-    + '<label>Link xem thêm (tuỳ chọn)</label><input id="tl" value="' + esc(t.linkUrl) + '" />'
-    + '<p><button class="btn" onclick="saveTip()">Lưu</button> ' + (t.id ? '<button class="ghost" onclick="state.editTip=null;renderTips()">Huỷ sửa</button>' : '') + '</p></div>'
-    + '<div class="card"><table><tr><th></th><th>Tiêu đề</th><th>Nhóm</th><th>Ngày</th><th></th></tr>'
-    + state.tips.map((x, i) => '<tr><td>' + esc(x.emoji) + '</td><td>' + esc(x.title) + '</td><td>' + esc(x.category || '') + '</td><td>' + day(x.createdAt) + '</td>'
-      + '<td><button class="ghost" onclick="state.editTip=state.tips[' + i + '];renderTips();scrollTo(0,0)">Sửa</button> <button class="ghost danger" onclick="delTip(\'' + x.id + '\')">Xoá</button></td></tr>').join('')
-    + '</table></div>';
+    + '<label>Link xem thêm (tuỳ chọn)</label><input id="tl" value="' + esc(t.linkUrl) + '" placeholder="https://..." />'
+    + '<div class="form-actions"><button class="btn" onclick="saveTip(this)">' + (t.id ? 'Lưu thay đổi' : 'Đăng bài viết') + '</button>' + (t.id ? '<button class="btn ghost" onclick="state.editTip=null;renderTips()">Huỷ sửa</button>' : '') + '</div>';
+  $('view').innerHTML = twoCol('Tất cả bài viết', state.tips.length, 'state.editTip=null;renderTips();$(\'tt\').focus()', table, t.id ? 'Sửa bài viết' : 'Thêm bài viết', form);
 }
-async function saveTip() {
+async function saveTip(btn) {
   const body = { title: $('tt').value, body: $('tb').value, category: $('tc').value || undefined, emoji: $('te').value || undefined,
     readMinutes: $('tm').value ? Number($('tm').value) : undefined, phaseCode: $('tp').value || undefined, linkUrl: $('tl').value || undefined };
-  try {
-    const id = state.editTip && state.editTip.id;
-    await api('/admin/tips' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', body });
-    state.editTip = null; toast('Đã lưu'); renderTips();
-  } catch (e) { toast(e.message); }
+  await busy(btn, async () => {
+    try {
+      const id = state.editTip && state.editTip.id;
+      await api('/admin/tips' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', body });
+      state.editTip = null; toast('Đã lưu bài viết', 'ok'); await renderTips();
+    } catch (e) { toast(e.message, 'err'); }
+  }, 'Đang lưu…');
 }
-async function delTip(id) { if (!confirm('Xoá bài viết này?')) return; try { await api('/admin/tips/' + id, { method: 'DELETE' }); toast('Đã xoá'); renderTips(); } catch (e) { toast(e.message); } }
+async function delTip(id, btn) { if (!confirm('Xoá bài viết này?')) return; await busy(btn, async () => { try { await api('/admin/tips/' + id, { method: 'DELETE' }); toast('Đã xoá bài viết', 'ok'); await renderTips(); } catch (e) { toast(e.message, 'err'); } }, 'Đang xoá…'); }
 
 // ---------- Sản phẩm ----------
 async function renderProducts() {
-  state.products = await api('/admin/products').catch((e) => (toast(e.message), []));
+  const data = await load('products', '/admin/products', 'renderProducts()');
+  if (!data) return;
+  state.products = data;
   const p = state.editProduct || {};
   const offer = (p.offers || []).find((o) => o.supplier && o.supplier.name === 'Shopee') || (p.offers || [])[0] || {};
   const cats = ['Dụng cụ', 'Vật liệu', 'An toàn', 'Nội thất'].map((c) => '<option' + (c === p.category ? ' selected' : '') + '>' + c + '</option>').join('');
-  $('view').innerHTML = '<div class="card"><h3 style="margin-top:0">' + (p.id ? 'Sửa sản phẩm' : 'Thêm sản phẩm') + '</h3>'
-    + '<div class="row"><div style="flex:2"><label>Tên sản phẩm</label><input id="pn" value="' + esc(p.name) + '" /></div><div><label>Nhóm</label><select id="pc">' + cats + '</select></div><div><label>Emoji</label><input id="pe" value="' + esc(p.emoji) + '" placeholder="🔧" /></div></div>'
+  const table = '<table><thead><tr><th></th><th>Sản phẩm</th><th>Nhóm</th><th>Giá</th><th>Link</th><th></th></tr></thead><tbody>'
+    + (state.products.length ? state.products.map((x, i) => { const o = (x.offers || [])[0] || {};
+      return '<tr' + (p.id === x.id ? ' style="background:var(--brand-50)"' : '') + '><td><span class="emoji">' + esc(x.emoji || '📦') + '</span></td><td class="cell-title">' + esc(x.name) + '</td><td><span class="badge">' + esc(x.category) + '</span></td>'
+        + '<td class="num">' + (o.price != null ? vnd(o.price) : '—') + (x.originalPrice ? '<div class="muted"><s>' + vnd(x.originalPrice) + '</s></div>' : '') + '</td>'
+        + '<td>' + (o.affiliateUrl ? '<span class="badge RUN">Có link</span>' : '<span class="badge WAIT">Chưa có</span>') + '</td>'
+        + '<td><div class="actions"><button class="btn sm ghost" onclick="state.editProduct=state.products[' + i + '];renderProducts();scrollTo(0,0)">Sửa</button><button class="btn sm danger" onclick="delProduct(\'' + x.id + '\',this)">Xoá</button></div></td></tr>'; }).join('')
+      : emptyRow(6, 'bag', 'Chưa có sản phẩm', 'Sản phẩm thêm ở đây hiện trong Shop vật dụng của app.'))
+    + '</tbody></table>';
+  const form = '<label style="margin-top:0">Tên sản phẩm</label><input id="pn" value="' + esc(p.name) + '" placeholder="VD: Máy khoan Bosch GSB 550" />'
+    + '<div class="row" style="margin-top:12px"><div><label>Nhóm</label><select id="pc">' + cats + '</select></div><div style="max-width:110px"><label>Emoji</label><input id="pe" value="' + esc(p.emoji) + '" placeholder="🔧" /></div></div>'
     + '<label>Mô tả</label><textarea id="pd">' + esc(p.description) + '</textarea>'
-    + '<div class="row"><div><label>Giá bán (đ)</label><input id="pp" type="number" min="0" value="' + esc(offer.price) + '" /></div><div><label>Giá gốc để gạch (tuỳ chọn)</label><input id="po" type="number" min="0" value="' + esc(p.originalPrice) + '" /></div></div>'
+    + '<div class="row" style="margin-top:12px"><div><label>Giá bán (đ)</label><input id="pp" type="number" min="0" value="' + esc(offer.price) + '" /></div><div><label>Giá gốc để gạch</label><input id="po" type="number" min="0" value="' + esc(p.originalPrice) + '" placeholder="Tuỳ chọn" /></div></div>'
     + '<label>Link Shopee (affiliate)</label><input id="pu" value="' + esc(offer.affiliateUrl) + '" placeholder="https://shopee.vn/..." />'
-    + '<p><button class="btn" onclick="saveProduct()">Lưu</button> ' + (p.id ? '<button class="ghost" onclick="state.editProduct=null;renderProducts()">Huỷ sửa</button>' : '') + '</p>'
-    + '<p class="muted">Sản phẩm có link Shopee cũng được dùng cho banner "Tài trợ" trong tab Báo cáo.</p></div>'
-    + '<div class="card"><table><tr><th></th><th>Sản phẩm</th><th>Nhóm</th><th>Giá</th><th>Link</th><th></th></tr>'
-    + state.products.map((x, i) => { const o = (x.offers || [])[0] || {};
-      return '<tr><td>' + esc(x.emoji) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.category) + '</td><td>' + (o.price != null ? vnd(o.price) : '—') + (x.originalPrice ? ' <s class="muted">' + vnd(x.originalPrice) + '</s>' : '') + '</td>'
-        + '<td>' + (o.affiliateUrl ? '✓' : '<span class="muted">chưa có</span>') + '</td>'
-        + '<td><button class="ghost" onclick="state.editProduct=state.products[' + i + '];renderProducts();scrollTo(0,0)">Sửa</button> <button class="ghost danger" onclick="delProduct(\'' + x.id + '\')">Xoá</button></td></tr>'; }).join('')
-    + '</table></div>';
+    + '<p class="muted" style="margin:10px 0 0">Sản phẩm có link Shopee cũng được dùng cho banner "Tài trợ" trong tab Báo cáo.</p>'
+    + '<div class="form-actions"><button class="btn" onclick="saveProduct(this)">' + (p.id ? 'Lưu thay đổi' : 'Thêm sản phẩm') + '</button>' + (p.id ? '<button class="btn ghost" onclick="state.editProduct=null;renderProducts()">Huỷ sửa</button>' : '') + '</div>';
+  $('view').innerHTML = twoCol('Tất cả sản phẩm', state.products.length, 'state.editProduct=null;renderProducts();$(\'pn\').focus()', table, p.id ? 'Sửa sản phẩm' : 'Thêm sản phẩm', form);
 }
-async function saveProduct() {
+async function saveProduct(btn) {
   const body = { name: $('pn').value, category: $('pc').value, description: $('pd').value || undefined, emoji: $('pe').value || undefined,
     price: Number($('pp').value || 0), originalPrice: $('po').value ? Number($('po').value) : undefined, affiliateUrl: $('pu').value || undefined };
-  try {
-    const id = state.editProduct && state.editProduct.id;
-    await api('/admin/products' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', body });
-    state.editProduct = null; toast('Đã lưu'); renderProducts();
-  } catch (e) { toast(e.message); }
+  await busy(btn, async () => {
+    try {
+      const id = state.editProduct && state.editProduct.id;
+      await api('/admin/products' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', body });
+      state.editProduct = null; toast('Đã lưu sản phẩm', 'ok'); await renderProducts();
+    } catch (e) { toast(e.message, 'err'); }
+  }, 'Đang lưu…');
 }
-async function delProduct(id) { if (!confirm('Xoá sản phẩm này?')) return; try { await api('/admin/products/' + id, { method: 'DELETE' }); toast('Đã xoá'); renderProducts(); } catch (e) { toast(e.message); } }
+async function delProduct(id, btn) { if (!confirm('Xoá sản phẩm này?')) return; await busy(btn, async () => { try { await api('/admin/products/' + id, { method: 'DELETE' }); toast('Đã xoá sản phẩm', 'ok'); await renderProducts(); } catch (e) { toast(e.message, 'err'); } }, 'Đang xoá…'); }
 
 // ---------- Quảng cáo ----------
 const dIn = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : '');
 async function renderAds() {
-  state.ads = await api('/admin/ads').catch((e) => (toast(e.message), []));
+  const data = await load('ads', '/admin/ads', 'renderAds()');
+  if (!data) return;
+  state.ads = data;
   const a = state.editAd || {};
   const now = Date.now();
-  const status = (x) => !x.active ? 'Tắt' : now < +new Date(x.startsAt) ? 'Chờ chạy' : now >= +new Date(x.endsAt) ? 'Hết hạn' : '<b>Đang chạy</b>';
+  const status = (x) => !x.active ? '<span class="badge OFF">Tắt</span>' : now < +new Date(x.startsAt) ? '<span class="badge WAIT">Chờ chạy</span>' : now >= +new Date(x.endsAt) ? '<span class="badge EXPIRED">Hết hạn</span>' : '<span class="badge RUN">Đang chạy</span>';
   const pl = ['POPUP', 'BANNER'].map((v) => '<option value="' + v + '"' + (v === a.placement ? ' selected' : '') + '>' + (v === 'POPUP' ? 'Popup (1 lần/ngày)' : 'Banner') + '</option>').join('');
-  $('view').innerHTML = '<div class="card"><h3 style="margin-top:0">' + (a.id ? 'Sửa quảng cáo' : 'Thêm quảng cáo') + '</h3>'
-    + '<div class="row"><div style="flex:2"><label>Tiêu đề (nhà quảng cáo)</label><input id="at" value="' + esc(a.title) + '" /></div><div><label>Vị trí</label><select id="ap">' + pl + '</select></div></div>'
+  const table = '<table><thead><tr><th>Ảnh</th><th>Tiêu đề</th><th>Vị trí</th><th>Thời gian</th><th>Trạng thái</th><th></th></tr></thead><tbody>'
+    + (state.ads.length ? state.ads.map((x, i) => '<tr' + (a.id === x.id ? ' style="background:var(--brand-50)"' : '') + '><td><img class="thumb" src="' + esc(x.imageUrl) + '" alt="" /></td><td class="cell-title">' + esc(x.title) + '</td><td>' + (x.placement === 'POPUP' ? 'Popup' : 'Banner') + '</td>'
+      + '<td style="white-space:nowrap">' + day(x.startsAt) + ' → ' + day(new Date(+new Date(x.endsAt) - 1).toISOString()) + '</td><td>' + status(x) + '</td>'
+      + '<td><div class="actions"><button class="btn sm ghost" onclick="state.editAd=state.ads[' + i + '];renderAds();scrollTo(0,0)">Sửa</button><button class="btn sm danger" onclick="delAd(\'' + x.id + '\',this)">Xoá</button></div></td></tr>').join('')
+      : emptyRow(6, 'mega', 'Chưa có quảng cáo', 'Popup hiện tối đa 1 lần/ngày; banner hiện xen trong danh sách.'))
+    + '</tbody></table>';
+  const form = '<label style="margin-top:0">Tiêu đề (nhà quảng cáo)</label><input id="at" value="' + esc(a.title) + '" />'
+    + '<label>Vị trí</label><select id="ap">' + pl + '</select>'
     + '<label>Ảnh (popup ~ 4:5, banner ~ 3:1)</label><input id="af" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />'
-    + '<input id="ai" value="' + esc(a.imageUrl) + '" placeholder="hoặc dán URL ảnh https://..." />'
-    + (a.imageUrl ? '<p><img src="' + esc(a.imageUrl) + '" style="max-height:120px;border-radius:8px" /></p>' : '')
+    + '<input id="ai" style="margin-top:8px" value="' + esc(a.imageUrl) + '" placeholder="hoặc dán URL ảnh https://..." />'
+    + (a.imageUrl ? '<img class="preview" src="' + esc(a.imageUrl) + '" alt="" />' : '')
     + '<label>Link khi bấm (tuỳ chọn)</label><input id="al" value="' + esc(a.linkUrl) + '" placeholder="https://..." />'
-    + '<div class="row"><div><label>Từ ngày</label><input id="as" type="date" value="' + dIn(a.startsAt) + '" /></div><div><label>Đến hết ngày</label><input id="ae" type="date" value="' + (a.endsAt ? dIn(new Date(+new Date(a.endsAt) - 1).toISOString()) : '') + '" /></div>'
-    + '<div><label>Bật</label><select id="aa"><option value="1">Bật</option><option value="0"' + (a.active === false ? ' selected' : '') + '>Tắt</option></select></div></div>'
-    + '<p><button class="btn" onclick="saveAd()">Lưu</button> ' + (a.id ? '<button class="ghost" onclick="state.editAd=null;renderAds()">Huỷ sửa</button>' : '') + '</p></div>'
-    + '<div class="card"><table><tr><th></th><th>Tiêu đề</th><th>Vị trí</th><th>Thời gian</th><th>Trạng thái</th><th></th></tr>'
-    + state.ads.map((x, i) => '<tr><td><img src="' + esc(x.imageUrl) + '" style="height:40px;border-radius:4px" /></td><td>' + esc(x.title) + '</td><td>' + x.placement + '</td>'
-      + '<td>' + day(x.startsAt) + ' → ' + day(new Date(+new Date(x.endsAt) - 1).toISOString()) + '</td><td>' + status(x) + '</td>'
-      + '<td><button class="ghost" onclick="state.editAd=state.ads[' + i + '];renderAds();scrollTo(0,0)">Sửa</button> <button class="ghost danger" onclick="delAd(\'' + x.id + '\')">Xoá</button></td></tr>').join('')
-    + '</table></div>';
+    + '<div class="row" style="margin-top:12px"><div><label>Từ ngày</label><input id="as" type="date" value="' + dIn(a.startsAt) + '" /></div><div><label>Đến hết ngày</label><input id="ae" type="date" value="' + (a.endsAt ? dIn(new Date(+new Date(a.endsAt) - 1).toISOString()) : '') + '" /></div></div>'
+    + '<label>Trạng thái</label><select id="aa"><option value="1">Bật</option><option value="0"' + (a.active === false ? ' selected' : '') + '>Tắt</option></select>'
+    + '<div class="form-actions"><button class="btn" onclick="saveAd(this)">' + (a.id ? 'Lưu thay đổi' : 'Tạo quảng cáo') + '</button>' + (a.id ? '<button class="btn ghost" onclick="state.editAd=null;renderAds()">Huỷ sửa</button>' : '') + '</div>';
+  $('view').innerHTML = twoCol('Tất cả quảng cáo', state.ads.length, 'state.editAd=null;renderAds();$(\'at\').focus()', table, a.id ? 'Sửa quảng cáo' : 'Thêm quảng cáo', form);
 }
-async function saveAd() {
-  try {
+async function saveAd(btn) {
+  await busy(btn, async () => { try {
     let imageUrl = $('ai').value.trim();
     const file = $('af').files[0];
     if (file) {
@@ -258,11 +629,20 @@ async function saveAd() {
     const body = { title: $('at').value, imageUrl, linkUrl: $('al').value.trim() || undefined, placement: $('ap').value, startsAt, endsAt, active: $('aa').value === '1' };
     const id = state.editAd && state.editAd.id;
     await api('/admin/ads' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', body });
-    state.editAd = null; toast('Đã lưu'); renderAds();
-  } catch (e) { toast(e.message); }
+    state.editAd = null; toast('Đã lưu quảng cáo', 'ok'); await renderAds();
+  } catch (e) { toast(e.message, 'err'); } }, 'Đang lưu…');
 }
-async function delAd(id) { if (!confirm('Xoá quảng cáo này?')) return; try { await api('/admin/ads/' + id, { method: 'DELETE' }); toast('Đã xoá'); renderAds(); } catch (e) { toast(e.message); } }
+async function delAd(id, btn) { if (!confirm('Xoá quảng cáo này?')) return; await busy(btn, async () => { try { await api('/admin/ads/' + id, { method: 'DELETE' }); toast('Đã xoá quảng cáo', 'ok'); await renderAds(); } catch (e) { toast(e.message, 'err'); } }, 'Đang xoá…'); }
 
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('nav-open'); });
+// Gắn data-label (tên cột) cho từng ô — dùng khi bảng hiển thị dạng thẻ trên màn hẹp.
+function labelTables() {
+  document.querySelectorAll('#view table').forEach((t) => {
+    const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] || ''); }));
+  });
+}
+new MutationObserver(labelTables).observe($('view'), { childList: true, subtree: true });
 token ? start() : logout();
 </script>
 </body>

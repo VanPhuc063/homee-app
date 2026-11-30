@@ -5,7 +5,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
 import { useAuth } from '@/store/auth';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 import type { DailyLogData, DailyLogStep, Project } from '@/types';
 
 // Trạng thái hiển thị của 1 bước nhỏ — suy ra từ Step.status + qualityDecision mới nhất trong
@@ -82,8 +82,8 @@ export default function DailyLogPhaseScreen() {
   const isToday = date === new Date().toISOString().slice(0, 10);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <TouchableOpacity style={styles.backRow} onPress={() => router.back()}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <TouchableOpacity hitSlop={HIT_SLOP} style={styles.backRow} onPress={() => router.back()}>
         <Feather name="chevron-left" size={16} color={colors.primary} />
         <Text style={styles.backText}>Nhật ký ngày</Text>
       </TouchableOpacity>

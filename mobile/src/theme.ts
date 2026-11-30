@@ -21,6 +21,30 @@ export const colors = {
 
 export const radius = { sm: 8, md: 12, lg: 16 };
 
+/// Nới vùng chạm cho link chữ / chip nhỏ để đạt ~44pt (HIG) mà không đổi giao diện.
+export const HIT_SLOP = { top: 12, bottom: 12, left: 10, right: 10 };
+/// Chip lọc cao ~30pt — nới thêm theo chiều dọc cho đủ 44pt.
+export const CHIP_HIT_SLOP = { top: 8, bottom: 8, left: 4, right: 4 };
+
+/// Token cho thanh điều hướng "Liquid Glass" (src/components/GlassTabBar.tsx) — kính trong suốt,
+/// điểm nhấn xanh lá theo logo. Tab đang chọn là 1 giọt kính trong (không tô màu đặc), nhận biết
+/// bằng icon/chữ xanh primary (tương phản ~4.6:1 trên nền kính trắng).
+export const glass = {
+  activeTint: colors.primary,
+  inactiveTint: colors.textMuted,
+  surfaceTop: 'rgba(255,255,255,0.62)',
+  surfaceBottom: 'rgba(241,245,249,0.5)',
+  border: 'rgba(255,255,255,0.85)',
+  shadowBase: 'rgba(255,255,255,0.4)',
+  shadow: '#0F172A',
+  /// Giọt kính của tab đang chọn: trắng trong suốt, sáng hơn nền viên kính một bậc.
+  bubbleTop: 'rgba(255,255,255,0.95)',
+  bubbleBottom: 'rgba(255,255,255,0.45)',
+  bubbleRing: 'rgba(22,163,74,0.22)',
+  glowLeft: 'rgba(22,163,74,0.14)',
+  glowRight: 'rgba(16,185,129,0.12)',
+};
+
 export const stepStatusMeta: Record<string, { label: string; color: string }> = {
   LOCKED: { label: 'Chưa mở', color: colors.locked },
   OPEN: { label: 'Đang thi công', color: colors.warning },

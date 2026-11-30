@@ -3,15 +3,24 @@ import * as Linking from 'expo-linking';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { colors } from '@/theme';
 import type { Tip } from '@/types';
 
 /** Trang đọc 1 bài viết Thông tin, dạng blog — dùng chung cache ['tips'] với danh sách. */
 export default function TipScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: tips } = useQuery({ queryKey: ['tips'], queryFn: () => api<Tip[]>('/content/tips') });
+  const { data: tips, isLoading, isError, error, refetch } = useQuery({ queryKey: ['tips'], queryFn: () => api<Tip[]>('/content/tips') });
   const tip = tips?.find((t) => t.id === id);
-  if (!tip) return <View style={styles.container} />;
+  if (isLoading) return <LoadingView fullScreen />;
+  if (!tip && isError) return <ErrorView fullScreen error={error} onRetry={refetch} />;
+  if (!tip) {
+    return (
+      <View style={[styles.container, { alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
+        <Text style={{ color: colors.textMuted, textAlign: 'center' }}>Bài viết không còn tồn tại hoặc đã bị gỡ.</Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 48 }}>

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { AdPopup, useAdsAllowed } from '@/ads/Ads';
 import { useAuth } from '@/store/auth';
 import { colors, roleLabel } from '@/theme';
@@ -12,10 +13,11 @@ export default function Projects() {
   const { user } = useAuth();
   const adsAllowed = useAdsAllowed();
 
-  const { data, isLoading, isRefetching, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['projects'],
     queryFn: () => api<Project[]>('/projects'),
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const myRole = (p: Project) => p.members.find((m) => m.userId === user?.id)?.role;
   const progress = (p: Project) => {
@@ -27,14 +29,14 @@ export default function Projects() {
     <View style={styles.container}>
       <AdPopup enabled={adsAllowed} />
       {isLoading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </View>
+        <LoadingView fullScreen label="Đang tải công trình…" />
+      ) : isError && !data ? (
+        <ErrorView fullScreen error={error} onRetry={refetch} />
       ) : (
       <FlatList
         data={data ?? []}
         keyExtractor={(p) => p.id}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 90 }}
         ListHeaderComponent={<Text style={styles.hello}>Xin chào, {user?.name}</Text>}
         ListEmptyComponent={

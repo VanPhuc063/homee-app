@@ -27,6 +27,8 @@ export interface SubscriptionStatus {
     label: string;
     expiresAt: string | null;
     isAutoRenewing: boolean;
+    /** Gói trải nghiệm do admin kích hoạt (không qua store) — tự hết hạn. */
+    isTrial?: boolean;
   } | null;
   aiPremium: boolean;
 }

@@ -147,7 +147,7 @@ export default function TeamCheckin() {
   const presentCount = Object.values(attendance).filter((a) => a.present).length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.headerRow}>
         <View style={[styles.teamBadge, { backgroundColor: tint + '1A' }]}>
           {team && <Feather name={teamTypeIcon[team.teamType] as any} size={12} color={tint} />}

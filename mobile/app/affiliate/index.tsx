@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
-import { colors } from '@/theme';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
+import { colors, HIT_SLOP } from '@/theme';
 import type { MyReferralInfo } from '@/types';
 
 const fmtVnd = (n: number) => n.toLocaleString('vi-VN') + 'đ';
@@ -14,31 +15,37 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('vi-VN', { day:
  */
 export default function AffiliateScreen() {
   const router = useRouter();
-  const { data, isLoading } = useQuery({ queryKey: ['affiliate-me'], queryFn: () => api<MyReferralInfo>('/affiliate/me') });
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['affiliate-me'], queryFn: () => api<MyReferralInfo>('/affiliate/me') });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
-  if (isLoading || !data) {
-    return (
-      <View style={[styles.container, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={colors.affiliate} />
-      </View>
-    );
+  if (!data) {
+    return isError && !isLoading ? <ErrorView fullScreen error={error} onRetry={refetch} /> : <LoadingView fullScreen />;
   }
 
-  const month = new Date().toLocaleDateString('vi-VN', { month: '2-digit', year: 'numeric' });
+  // Tự ghép "MM/YYYY": toLocaleDateString('vi-VN') trả về "tháng 11, 2026" → hiện thành "Tháng tháng 11".
+  const now = new Date();
+  const month = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
   const monthCommission = data.recentCommissions
-    .filter((c) => new Date(c.createdAt).getMonth() === new Date().getMonth())
+    .filter((c) => {
+      const d = new Date(c.createdAt);
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    })
     .reduce((s, c) => s + c.amount, 0);
   const buyers = data.referrals.filter((r) => r.earnings > 0).length;
 
   // ponytail: Copy qua bảng chia sẻ hệ thống (có sẵn "Sao chép") — thêm expo-clipboard thì phải build lại app native.
   const copy = () => Share.share({ message: data.referralCode }).catch(() => undefined);
   const share = () =>
-    Share.share({ message: `Dùng app Nhật Ký Thi Công để quản lý công trình minh bạch!\nNhập mã giới thiệu khi đăng ký: ${data.referralCode}` }).catch(
+    Share.share({ message: `Dùng app Nhật Ký An Cư để xây nhà minh bạch, an tâm từng bước!\nNhập mã giới thiệu khi đăng ký: ${data.referralCode}` }).catch(
       () => undefined,
     );
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
       <Text style={styles.subtitle}>Tháng {month}</Text>
 
       <View style={styles.hero}>
@@ -46,7 +53,7 @@ export default function AffiliateScreen() {
           <Text style={styles.heroLabel}>Tổng commission tháng</Text>
           <Text style={styles.heroValue}>{fmtVnd(monthCommission)}</Text>
         </View>
-        <TouchableOpacity onPress={() => router.push('/affiliate/withdraw')}>
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => router.push('/affiliate/withdraw')}>
           <Text style={styles.heroBtn}>Rút tiền</Text>
         </TouchableOpacity>
       </View>
@@ -61,11 +68,11 @@ export default function AffiliateScreen() {
       <View style={styles.card}>
         <View style={styles.codeRow}>
           <Text style={styles.code}>{data.referralCode}</Text>
-          <TouchableOpacity onPress={copy}>
+          <TouchableOpacity hitSlop={HIT_SLOP} onPress={copy}>
             <Text style={styles.copy}>📋 Copy</Text>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity onPress={share}>
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={share}>
           <Text style={styles.share}>Chia sẻ cho bạn bè →</Text>
         </TouchableOpacity>
       </View>
@@ -133,7 +140,7 @@ const styles = StyleSheet.create({
   metricRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   metric: { flex: 1, borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
   metricValue: { fontSize: 18, fontWeight: '800', color: '#BE185D' },
-  metricLabel: { fontSize: 10, color: colors.text, marginTop: 2 },
+  metricLabel: { fontSize: 11, color: colors.text, marginTop: 2 },
   section: { fontSize: 11, fontWeight: '800', color: colors.text, marginTop: 18, marginBottom: 8, textTransform: 'uppercase' },
   card: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 14, marginBottom: 10 },
   cardTitle: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 6 },

@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
+import { GLASS_TAB_BAR_GAP, GLASS_TAB_BAR_HEIGHT } from '@/components/GlassTabBar';
 import { useAuth } from '@/store/auth';
 import { colors } from '@/theme';
 import type { Project, ProjectMessage } from '@/types';
@@ -76,7 +77,8 @@ export function ProjectChat({ projectId }: { projectId: string }) {
   return (
     <>
       <TouchableOpacity
-        style={[styles.bubble, { bottom: insets.bottom + 64 }]}
+        // Nằm trên thanh tab kính (8 padding trên + viên kính + khoảng hở) thêm 14px.
+        style={[styles.bubble, { bottom: insets.bottom + 8 + GLASS_TAB_BAR_HEIGHT + GLASS_TAB_BAR_GAP + 14 }]}
         onPress={() => setOpen(true)}
         activeOpacity={0.85}
         accessibilityLabel="Mở chat dự án"
@@ -221,7 +223,7 @@ const styles = StyleSheet.create({
   msgOther: { alignSelf: 'flex-start', backgroundColor: colors.bg },
   author: { fontSize: 11, fontWeight: '700', color: colors.primary, marginBottom: 2 },
   body: { fontSize: 13, color: colors.text, lineHeight: 18 },
-  time: { fontSize: 9, color: colors.textMuted, marginTop: 3, alignSelf: 'flex-end' },
+  time: { fontSize: 11, color: colors.textMuted, marginTop: 3, alignSelf: 'flex-end' },
   tagRow: { flexGrow: 0, paddingHorizontal: 8, paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
   tagChip: {
     backgroundColor: colors.primaryLight,

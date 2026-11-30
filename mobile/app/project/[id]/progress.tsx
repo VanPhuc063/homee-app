@@ -3,7 +3,6 @@ import { Image } from 'expo-image';
 import { useGlobalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   LayoutAnimation,
   Platform,
@@ -16,11 +15,12 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { DayStrip, isoDay } from '@/components/DayStrip';
 import { Feather } from '@/components/Feather';
 import { mediaThumbUrl } from '@/media';
 import { useAuth } from '@/store/auth';
-import { colors, phaseStatusMeta, stepStatusMeta } from '@/theme';
+import { colors, phaseStatusMeta, stepStatusMeta, HIT_SLOP, CHIP_HIT_SLOP } from '@/theme';
 import type { DailyLogData, Phase, Project, Step } from '@/types';
 
 if (
@@ -162,11 +162,12 @@ export default function ProjectTimeline() {
   const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
 
   // API đã tự lọc: thầu phụ chỉ nhận về hạng mục được gán (xem `ProjectsService.getPhases`).
-  const { data: phases, isLoading, isRefetching, refetch } = useQuery({
+  const { data: phases, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['phases', id],
     queryFn: () => api<Phase[]>(`/projects/${id}/phases`),
     enabled: !!id,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   // Preview gọn "hôm nay báo cáo gì" ngay trên tab Tiến độ — cùng cache key với daily-log.tsx nên
   // chuyển qua tab đó không fetch lại nếu đang xem đúng ngày vừa chọn ở đây.
@@ -249,11 +250,11 @@ export default function ProjectTimeline() {
     <ScrollView
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
-      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <View style={styles.toolGrid}>
         {tools.map((t) => (
-          <TouchableOpacity key={t.label} style={styles.toolChip} onPress={() => router.push(t.href as never)}>
+          <TouchableOpacity hitSlop={CHIP_HIT_SLOP} key={t.label} style={styles.toolChip} onPress={() => router.push(t.href as never)}>
             <Text style={styles.toolChipText}>{t.label}</Text>
           </TouchableOpacity>
         ))}
@@ -298,11 +299,12 @@ export default function ProjectTimeline() {
         </Text>
       )}
 
-      {isLoading && <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
 
       {!isLoading && floors.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.floorTabsRow}>
-          <TouchableOpacity
+          <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
             style={[styles.floorChip, floorFilter === 'ALL' && styles.floorChipActive]}
             onPress={() => setFloorFilter('ALL')}
           >
@@ -311,7 +313,7 @@ export default function ProjectTimeline() {
             </Text>
           </TouchableOpacity>
           {floors.map((f) => (
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
               key={f}
               style={[styles.floorChip, floorFilter === f && styles.floorChipActive]}
               onPress={() => setFloorFilter(f)}
@@ -324,7 +326,7 @@ export default function ProjectTimeline() {
 
       {!isLoading &&
         ((phases ?? []).length > 0 ? (
-          <TouchableOpacity onPress={toggleAll} style={styles.toggleAllRow}>
+          <TouchableOpacity hitSlop={HIT_SLOP} onPress={toggleAll} style={styles.toggleAllRow}>
             <Text style={styles.toggleAllText}>
               {allCollapsed ? 'Mở tất cả hạng mục' : 'Thu gọn tất cả hạng mục'}
             </Text>
@@ -516,7 +518,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  commentAvatarText: { color: '#fff', fontSize: 9, fontWeight: '700' },
+  commentAvatarText: { color: '#fff', fontSize: 10, fontWeight: '700' },
   commentAuthor: { fontSize: 11, fontWeight: '700', color: colors.text },
   commentBody: { fontSize: 12, color: colors.textMuted },
   legend: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: 8 },

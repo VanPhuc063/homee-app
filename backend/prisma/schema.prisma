@@ -191,6 +191,9 @@ model User {
   bio                   String?
   /// Khu vực hoạt động, dạng text tự do cho MVP (VD "TP.HCM, Bình Dương") — chưa cần geo chuẩn.
   serviceArea           String?
+  /// Vai trò khách chọn lúc đăng ký (Chủ nhà / Nhà thầu) — chỉ để định hướng + giúp admin chọn đúng
+  /// gói dùng thử. Null với tài khoản cũ/đăng nhập OTP. Vai trò thật vẫn theo từng dự án (ProjectMember).
+  signupRole            ProjectRole?
   createdAt             DateTime               @default(now())
   memberships           ProjectMember[]
   evidences             Evidence[]             @relation("uploader")

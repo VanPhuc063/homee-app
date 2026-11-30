@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AdPlacement, SubscriptionPlan, WithdrawalStatus } from '@prisma/client';
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUrl, Matches, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, Min, MinLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -45,6 +45,13 @@ class GrantDto {
   @IsString() userId: string;
   @IsEnum(SubscriptionPlan) plan: SubscriptionPlan;
   @IsOptional() @IsInt() @Min(1) days?: number;
+}
+
+class TrialDto {
+  @IsString() userId: string;
+  @IsEnum(SubscriptionPlan) plan: SubscriptionPlan;
+  /// Trống = DEFAULT_TRIAL_DAYS (14). Giới hạn 90 ngày để "dùng thử" không thành gói tặng dài hạn.
+  @IsOptional() @IsInt() @Min(1) @Max(90) days?: number;
 }
 
 class TipDto {
@@ -134,9 +141,19 @@ export class AdminController {
     return this.admin.findUsers(q);
   }
 
+  @Get('users/recent')
+  recentUsers(@Query('limit') limit = '20') {
+    return this.admin.recentUsers(Number(limit) || 20);
+  }
+
   @Post('subscriptions')
   grant(@Body() dto: GrantDto) {
     return this.admin.grantSubscription(dto.userId, dto.plan, dto.days);
+  }
+
+  @Post('subscriptions/trial')
+  trial(@Body() dto: TrialDto) {
+    return this.admin.activateTrial(dto.userId, dto.plan, dto.days);
   }
 
   @Post('subscriptions/:id/cancel')

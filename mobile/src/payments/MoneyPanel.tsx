@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 
 const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
 
@@ -63,7 +63,7 @@ export function MoneyPanel({ projectId }: { projectId: string }) {
 
       <View style={styles.headRow}>
         <Text style={styles.section}>Chi phí phát sinh</Text>
-        <TouchableOpacity onPress={() => setShowForm((v) => !v)}>
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setShowForm((v) => !v)}>
           <Text style={styles.link}>{showForm ? 'Đóng' : '+ Đề xuất phát sinh'}</Text>
         </TouchableOpacity>
       </View>

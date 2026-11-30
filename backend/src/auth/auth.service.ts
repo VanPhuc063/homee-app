@@ -8,6 +8,20 @@ import { sendOtp } from './otp-sender';
 const OTP_TTL_MS = 5 * 60 * 1000;
 const PASSWORD_SALT_ROUNDS = 10;
 
+/** Chuẩn hoá SĐT VN về dạng 0xxxxxxxxx (bỏ khoảng trắng/dấu chấm/gạch, +84/84 → 0). */
+export function normalizePhone(raw: string): string {
+  const p = raw.replace(/[\s.\-()]/g, '');
+  if (p.startsWith('+84')) return '0' + p.slice(3);
+  if (/^84\d{9,10}$/.test(p)) return '0' + p.slice(2);
+  return p;
+}
+
+/** Các dạng SĐT có thể đã lưu trong DB (dữ liệu cũ từ OTP có thể là +84...). */
+function phoneVariants(raw: string): string[] {
+  const p = normalizePhone(raw);
+  return p.startsWith('0') ? [p, '+84' + p.slice(1)] : [p];
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -16,7 +30,11 @@ export class AuthService {
     private affiliate: AffiliateService,
   ) {}
 
-  async requestOtp(phone: string, name?: string, referralCode?: string) {
+  async requestOtp(rawPhone: string, name?: string, referralCode?: string) {
+    // Dùng đúng SĐT đã lưu nếu có (dữ liệu cũ có thể là +84...), không thì dạng chuẩn 0xxxxxxxxx —
+    // tránh tạo user trùng khi cùng 1 số được gõ theo 2 kiểu.
+    const found = await this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(rawPhone) } }, select: { phone: true } });
+    const phone = found?.phone ?? normalizePhone(rawPhone);
     const devMode = process.env.OTP_DEV_MODE === 'true';
     const code = devMode ? '000000' : Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -49,7 +67,7 @@ export class AuthService {
   }
 
   async verifyOtp(phone: string, code: string) {
-    const user = await this.prisma.user.findUnique({ where: { phone } });
+    const user = await this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(phone) } } });
     if (
       !user ||
       !user.otpCode ||
@@ -77,20 +95,44 @@ export class AuthService {
    * xác nhận — codebase hiện chưa có hạ tầng gửi mail (cùng tình trạng với SMS OTP, xem TODO ở
    * `requestOtp`), nên đăng ký xong đăng nhập được ngay, giống hành vi OTP devMode.
    */
-  async register(dto: { name: string; email: string; password: string; referralCode?: string }) {
+  async register(dto: { name: string; email: string; phone: string; password: string; referralCode?: string; role?: 'OWNER' | 'MAIN_CONTRACTOR' }) {
     const email = dto.email.trim().toLowerCase();
-    const existing = await this.prisma.user.findUnique({ where: { email } });
-    if (existing?.passwordHash) throw new BadRequestException('Email này đã được đăng ký, hãy đăng nhập');
+    const phone = normalizePhone(dto.phone);
+    const [byEmail, byPhone] = await Promise.all([
+      this.prisma.user.findUnique({ where: { email } }),
+      this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(phone) } } }),
+    ]);
+    if (byEmail?.passwordHash) throw new BadRequestException('Email này đã được đăng ký, hãy đăng nhập');
+    if (byPhone?.passwordHash) throw new BadRequestException('Số điện thoại này đã được đăng ký, hãy đăng nhập');
+    if (byEmail && byPhone && byEmail.id !== byPhone.id) {
+      throw new BadRequestException('Email và số điện thoại đang thuộc 2 tài khoản khác nhau — liên hệ hỗ trợ để gộp');
+    }
+    if (byPhone?.email && byPhone.email !== email) {
+      throw new BadRequestException('Số điện thoại này đã gắn với email khác');
+    }
+    // Chống chiếm tài khoản: chỉ "nhận lại" tài khoản CHƯA TỪNG đăng nhập (được mời vào dự án
+    // nhưng chưa vào app → refreshTokenHash null). Tài khoản đã dùng OTP thì chủ thật là người giữ
+    // SĐT — biết số điện thoại thôi không đủ để đặt mật khẩu cho họ.
+    if (byPhone && !byPhone.passwordHash && byPhone.refreshTokenHash) {
+      throw new BadRequestException('Số điện thoại này đã có tài khoản — hãy đăng nhập bằng mã OTP');
+    }
 
     const passwordHash = await bcrypt.hash(dto.password, PASSWORD_SALT_ROUNDS);
-    // existing không có mật khẩu = được mời vào dự án bằng email trước khi đăng ký (ProjectsService.addMember).
+    // Tài khoản có sẵn nhưng chưa có mật khẩu = được mời vào dự án bằng email/SĐT, hoặc từng đăng
+    // nhập bằng OTP — "nhận" lại tài khoản đó để giữ nguyên dự án/vai trò, không tạo user trùng.
+    const existing = byEmail ?? byPhone;
     const user = existing
-      ? await this.prisma.user.update({ where: { id: existing.id }, data: { name: dto.name.trim(), passwordHash } })
+      ? await this.prisma.user.update({
+          where: { id: existing.id },
+          data: { name: dto.name.trim(), email, phone: existing.phone ?? phone, passwordHash, signupRole: dto.role ?? existing.signupRole },
+        })
       : await this.prisma.user.create({
           data: {
             name: dto.name.trim(),
             email,
+            phone,
             passwordHash,
+            signupRole: dto.role ?? null,
             referralCode: await this.affiliate.generateReferralCode(),
           },
         });
@@ -104,10 +146,18 @@ export class AuthService {
     return { user: { id: user.id, name: user.name, email: user.email, phone: user.phone }, ...tokens };
   }
 
-  async login(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  /** Đăng nhập bằng email HOẶC số điện thoại + mật khẩu (có "@" → email, ngược lại → SĐT). */
+  async login(identifier: string, password: string) {
+    const id = identifier.trim();
+    const user = id.includes('@')
+      ? await this.prisma.user.findUnique({ where: { email: id.toLowerCase() } })
+      : await this.prisma.user.findFirst({ where: { phone: { in: phoneVariants(id) } } });
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Email hoặc mật khẩu không đúng');
+      throw new UnauthorizedException(
+        user && !user.passwordHash
+          ? 'Tài khoản này chưa đặt mật khẩu — đăng nhập bằng mã OTP, hoặc đăng ký để đặt mật khẩu'
+          : 'Email/SĐT hoặc mật khẩu không đúng',
+      );
     }
     const tokens = await this.issueTokens(user.id, user.phone);
     await this.prisma.user.update({

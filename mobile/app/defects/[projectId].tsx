@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,8 +12,9 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { useAuth } from '@/store/auth';
-import { colors } from '@/theme';
+import { colors, CHIP_HIT_SLOP } from '@/theme';
 import type { Defect, Project } from '@/types';
 
 const statusMeta: Record<string, { label: string; color: string }> = {
@@ -38,11 +40,12 @@ export default function Defects() {
   const canFix = myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR';
   const canClose = myRole === 'OWNER' || myRole === 'SUPERVISOR';
 
-  const { data: defects, isLoading } = useQuery({
+  const { data: defects, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['defects', projectId],
     queryFn: () => api<Defect[]>(`/projects/${projectId}/defects`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['defects', projectId] });
@@ -68,7 +71,7 @@ export default function Defects() {
   const openCount = (defects ?? []).filter((d) => d.status !== 'CLOSED').length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
           Còn {openCount} lỗi chưa đóng sẽ chặn đợt ứng tiền có mốc thuộc giai đoạn tương ứng.
@@ -98,7 +101,8 @@ export default function Defects() {
       )}
 
       <Text style={styles.section}>Danh sách lỗi</Text>
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
       {(defects ?? []).map((d) => {
         const meta = statusMeta[d.status];
         return (
@@ -111,9 +115,10 @@ export default function Defects() {
                 {meta.label}
               </Text>
             </View>
-            <View style={{ gap: 6, alignItems: 'flex-end' }}>
+            {((canFix && d.status === 'OPEN') || (canClose && d.status === 'FIXED')) && (
+            <View style={styles.actions}>
               {canFix && d.status === 'OPEN' && (
-                <TouchableOpacity
+                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                   style={[styles.actionBtn, { backgroundColor: colors.warning }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'FIXED' })}
                 >
@@ -121,7 +126,7 @@ export default function Defects() {
                 </TouchableOpacity>
               )}
               {canClose && d.status === 'FIXED' && (
-                <TouchableOpacity
+                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                   style={[styles.actionBtn, { backgroundColor: colors.success }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'CLOSED' })}
                 >
@@ -129,7 +134,7 @@ export default function Defects() {
                 </TouchableOpacity>
               )}
               {canClose && d.status === 'FIXED' && (
-                <TouchableOpacity
+                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                   style={[styles.actionBtn, { backgroundColor: colors.danger }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'OPEN' })}
                 >
@@ -137,10 +142,11 @@ export default function Defects() {
                 </TouchableOpacity>
               )}
             </View>
+            )}
           </View>
         );
       })}
-      {!isLoading && (defects ?? []).length === 0 && (
+      {!isLoading && !isError && (defects ?? []).length === 0 && (
         <Text style={styles.empty}>Chưa có lỗi nào được ghi nhận.</Text>
       )}
     </ScrollView>
@@ -182,11 +188,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
     marginBottom: 10,
-    flexDirection: 'row',
     borderWidth: 1,
     borderColor: colors.border,
-    gap: 10,
+    gap: 12,
   },
+  // Nút hành động nằm dưới nội dung, dàn ngang chia đều — đặt cạnh phải làm tiêu đề lỗi bị ép
+  // xuống nhiều dòng trên màn hẹp. Chỉ render khi có ít nhất 1 nút (tránh khoảng gap thừa).
+  actions: { flexDirection: 'row', gap: 8 },
   title: { fontWeight: '700', color: colors.text, fontSize: 14 },
   meta: { color: colors.textMuted, fontSize: 12, marginTop: 4 },
   chip: {
@@ -200,7 +208,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: 8,
   },
-  actionBtn: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
-  actionText: { color: '#fff', fontWeight: '700', fontSize: 11 },
+  actionBtn: { flex: 1, minHeight: 40, borderRadius: 10, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+  actionText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   empty: { textAlign: 'center', color: colors.textMuted, marginTop: 20, lineHeight: 20 },
 });

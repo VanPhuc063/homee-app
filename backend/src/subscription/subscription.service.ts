@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import { AffiliateService } from '../affiliate/affiliate.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { PLAN_CATALOG, planByProductId } from './plan-catalog';
+import { PLAN_CATALOG, isTrialSubscription, planByProductId } from './plan-catalog';
 
 const APPLE_PROD_URL = 'https://api.storekit.itunes.apple.com/inApps/v1/transactions';
 const APPLE_SANDBOX_URL = 'https://api.storekit-sandbox.itunes.apple.com/inApps/v1/transactions';
@@ -45,6 +45,7 @@ export class SubscriptionService {
             label: PLAN_CATALOG[plan.plan].label,
             expiresAt: plan.expiresAt,
             isAutoRenewing: plan.isAutoRenewing,
+            isTrial: isTrialSubscription(plan.transactionId),
           }
         : null,
       aiPremium,

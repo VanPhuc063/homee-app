@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { AiGate } from '@/ai/AiLocked';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
 import { MarkdownText } from '@/components/MarkdownText';
 import { colors } from '@/theme';
@@ -12,11 +13,12 @@ function AiAlertsInner() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
   const router = useRouter();
 
-  const { data: review, isLoading } = useQuery({
+  const { data: review, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['ai-schedule-review', projectId],
     queryFn: () => api<AiScheduleReview>(`/projects/${projectId}/ai/schedule-review`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const { data: dailySummary } = useQuery({
     queryKey: ['ai-daily-summary', projectId],
@@ -38,8 +40,9 @@ function AiAlertsInner() {
       : [];
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      {isLoading && <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />}
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
 
       {!isLoading && severe.length === 0 && minor.length === 0 && (
         <View style={styles.okCard}>

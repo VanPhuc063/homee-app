@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useGlobalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { DayStrip, isoDay } from '@/components/DayStrip';
 import { PromoBanner, SponsoredBanner, useAdsAllowed } from '@/ads/Ads';
 import { Feather } from '@/components/Feather';
@@ -47,11 +48,12 @@ export default function DailyLogScreen() {
   const isContractor = myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR';
   const adsAllowed = useAdsAllowed(myRole);
 
-  const { data: log, isLoading } = useQuery({
+  const { data: log, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['daily-log', projectId, selectedDate],
     queryFn: () => api<DailyLogData>(`/projects/${projectId}/daily-log?date=${selectedDate}`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   // Thầu tự chọn hôm nay báo cáo việc gì (SchedulingService.pickStepForDailyLog).
   const pickStep = useMutation({
@@ -75,7 +77,7 @@ export default function DailyLogScreen() {
   const canAdd = isContractor && isToday && !!log?.pickableSteps.length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
       <View style={styles.stripWrap}>
         <DayStrip selectedDate={selectedDate} onSelect={setSelectedDate} />
       </View>
@@ -85,7 +87,8 @@ export default function DailyLogScreen() {
           📅 {dateLabel} — {groups.length} bước đang làm
         </Text>
 
-        {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+        {isLoading && <LoadingView />}
+        {isError && <ErrorView error={error} onRetry={refetch} />}
         {/* Bước chỉ mở khi chủ nhà duyệt kế hoạch — trước đó không có gì để báo cáo, nói rõ thay vì để trống. */}
         {project?.status === 'PLANNING' ? (
           <View style={styles.planCard}>

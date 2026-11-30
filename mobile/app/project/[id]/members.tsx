@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { useGlobalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { launchCamera } from '@/imagePicker';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { runOrQueue } from '@/offline/uploadQueue';
 import { useDriveErrorAlert } from '@/googleDrive';
 import { DayStrip, isoDay } from '@/components/DayStrip';
@@ -37,11 +38,12 @@ export default function MembersTab() {
   const [ticks, setTicks] = useState<Record<string, { present: boolean; reason: string }>>({});
   const [photos, setPhotos] = useState<{ uri: string; contentType: string }[]>([]);
 
-  const { data: wf, isLoading } = useQuery({
+  const { data: wf, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['workforce', projectId, date],
     queryFn: () => api<Workforce>(`/projects/${projectId}/workforce?date=${date}`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const isToday = date === isoDay(new Date());
   // Đội mình điểm danh được: đội trưởng = đội của mình; thầu chính = mọi đội.
@@ -112,7 +114,7 @@ export default function MembersTab() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
       <View style={styles.stripWrap}>
         <DayStrip selectedDate={date} onSelect={setDate} />
       </View>
@@ -133,7 +135,8 @@ export default function MembersTab() {
           </View>
         )}
 
-        {isLoading && <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />}
+        {isLoading && <LoadingView />}
+        {isError && <ErrorView error={error} onRetry={refetch} />}
         {wf && wf.teams.length === 0 && (
           <Text style={styles.empty}>Chưa có đội thợ nào. Mời đội trưởng qua "+ Thêm thành viên mới".</Text>
         )}
@@ -315,7 +318,7 @@ const styles = StyleSheet.create({
   photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   photoCell: { alignItems: 'center' },
   photo: { width: 96, height: 72, borderRadius: 10, backgroundColor: '#F3F4F6' },
-  photoTime: { fontSize: 10, color: colors.textMuted, marginTop: 4 },
+  photoTime: { fontSize: 11, color: colors.textMuted, marginTop: 4 },
   addPhoto: {
     alignItems: 'center',
     justifyContent: 'center',

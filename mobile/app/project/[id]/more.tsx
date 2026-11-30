@@ -59,7 +59,7 @@ export default function MoreScreen() {
       icon: 'help-circle',
       color: '#2563EB',
       onPress: () =>
-        Alert.alert('Hỗ trợ', `Liên hệ đội ngũ Nhật Ký Thi Công qua email:\n${SUPPORT_EMAIL}`, [
+        Alert.alert('Hỗ trợ', `Liên hệ đội ngũ Nhật Ký An Cư qua email:\n${SUPPORT_EMAIL}`, [
           { text: 'Đóng', style: 'cancel' },
           { text: 'Gửi email', onPress: () => Linking.openURL(`mailto:${SUPPORT_EMAIL}`) },
         ]),

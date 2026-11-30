@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,296 +15,354 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { APP_NAME, APP_TAGLINE, LOGO, LOGO_RATIO } from '@/brand';
 import { Feather } from '@/components/Feather';
 import { registerPushToken } from '@/notifications';
 import { useAuth, AuthUser } from '@/store/auth';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 
-const OTP_LENGTH = 6;
+type OnboardRole = 'OWNER' | 'MAIN_CONTRACTOR';
+type Mode = 'login' | 'register';
+
+const PHONE_RE = /^(0|\+?84)\d{9,10}$/;
+const cleanPhone = (p: string) => p.replace(/[\s.\-()]/g, '');
 
 /**
- * 6 ô riêng biệt nhưng thực chất chỉ là hiển thị — bàn phím thật gõ vào 1 TextInput ẩn (invisible,
- * phủ toàn bộ hàng ô) để tránh phải tự quản lý focus/backspace giữa 6 input riêng (dễ lỗi trên
- * RN, nhất là paste hoặc autofill OTP từ SMS). Chạm vào bất kỳ ô nào cũng focus vào input ẩn đó.
+ * Màn vào app chính: Đăng nhập (email HOẶC SĐT + mật khẩu) / Đăng ký (họ tên + email + SĐT + mật
+ * khẩu). SĐT + mã OTP (login/otp.tsx) là lối vào phụ cho ai không muốn dùng mật khẩu.
+ *
+ * "Chọn vai trò" khi đăng ký chỉ để định hướng — vai trò thật gắn theo từng dự án
+ * (ProjectMember.role), xem ghi chú ở store/auth.
  */
-function OtpInput({
-  value,
-  onChange,
-  autoFocus,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  autoFocus?: boolean;
-}) {
-  const inputRef = useRef<TextInput>(null);
-
-  useEffect(() => {
-    if (autoFocus) {
-      const t = setTimeout(() => inputRef.current?.focus(), 250);
-      return () => clearTimeout(t);
-    }
-  }, [autoFocus]);
-
-  return (
-    <TouchableOpacity
-      activeOpacity={1}
-      style={styles.otpRow}
-      onPress={() => inputRef.current?.focus()}
-    >
-      {Array.from({ length: OTP_LENGTH }).map((_, i) => {
-        const digit = value[i];
-        const isCursor = i === value.length;
-        return (
-          <View key={i} style={[styles.otpBox, isCursor && styles.otpBoxActive]}>
-            <Text style={styles.otpDigit}>{digit ?? ''}</Text>
-          </View>
-        );
-      })}
-      <TextInput
-        ref={inputRef}
-        value={value}
-        onChangeText={(t) => onChange(t.replace(/[^0-9]/g, '').slice(0, OTP_LENGTH))}
-        keyboardType="number-pad"
-        maxLength={OTP_LENGTH}
-        style={styles.otpHiddenInput}
-        // Không dùng opacity 0 (iOS đôi khi bỏ qua input ẩn hoàn toàn) — để 1px là đủ vô hình.
-        textContentType="oneTimeCode"
-        autoComplete="sms-otp"
-      />
-    </TouchableOpacity>
-  );
-}
-
-// Đăng nhập/đăng ký chính: SĐT + OTP (gửi qua Zalo, không được thì SMS) — thợ/đội trưởng ít dùng
-// email. Email + mật khẩu là lựa chọn phụ (login/email.tsx).
-export default function LoginPhone() {
+export default function Login() {
   const router = useRouter();
+  const [mode, setMode] = useState<Mode>('login');
+  const isRegister = mode === 'register';
+  const [name, setName] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [code, setCode] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState<OnboardRole>('OWNER');
   const [showReferral, setShowReferral] = useState(false);
-  const [channel, setChannel] = useState<'ZALO' | 'SMS' | null>(null);
-  const [role, setRole] = useState<'OWNER' | 'MAIN_CONTRACTOR'>('OWNER');
   const [referralCode, setReferralCode] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [loading, setLoading] = useState(false);
   const setSession = useAuth((s) => s.setSession);
+  const setJustRegistered = useAuth((s) => s.setJustRegistered);
   const qc = useQueryClient();
 
-  const requestOtp = async () => {
-    setLoading(true);
-    try {
-      const res = await api<{ channel: 'ZALO' | 'SMS' | null }>('/auth/otp/request', {
-        method: 'POST',
-        body: { phone, referralCode: referralCode.trim() || undefined },
-        auth: false,
-      });
-      setChannel(res.channel);
-      setOtpSent(true);
-    } catch (e) {
-      Alert.alert('Lỗi', (e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+  const emailOk = /^\S+@\S+\.\S+$/.test(email.trim());
+  const phoneOk = PHONE_RE.test(cleanPhone(phone));
+  const errors: Record<string, string | null> = isRegister
+    ? {
+        name: !name.trim() ? 'Nhập họ và tên' : null,
+        email: !emailOk ? 'Email không hợp lệ' : null,
+        phone: !phoneOk ? 'Số điện thoại không hợp lệ (VD 0901 234 567)' : null,
+        password: password.length < 6 ? 'Mật khẩu tối thiểu 6 ký tự' : null,
+      }
+    : {
+        identifier: !identifier.trim() ? 'Nhập email hoặc số điện thoại' : null,
+        password: !password ? 'Nhập mật khẩu' : null,
+      };
+  const canSubmit = Object.values(errors).every((e) => !e);
+  // Chỉ báo lỗi sau lần bấm gửi đầu tiên — không đỏ cả form khi người dùng chưa kịp gõ.
+  const err = (k: string) => (touched ? errors[k] : null);
+
+  const switchMode = (m: Mode) => {
+    setMode(m);
+    setTouched(false);
   };
 
-  const verify = async (otp: string) => {
+  const submit = async () => {
+    setTouched(true);
+    if (!canSubmit) return;
     setLoading(true);
     try {
       const res = await api<{ user: AuthUser; accessToken: string; refreshToken: string }>(
-        '/auth/otp/verify',
-        { method: 'POST', body: { phone, code: otp }, auth: false },
+        isRegister ? '/auth/register' : '/auth/login',
+        {
+          method: 'POST',
+          auth: false,
+          body: isRegister
+            ? {
+                name: name.trim(),
+                email: email.trim(),
+                phone: cleanPhone(phone),
+                password,
+                referralCode: referralCode.trim() || undefined,
+                // Gửi lên server để admin biết khách là Chủ nhà hay Nhà thầu (chọn đúng gói dùng thử).
+                role,
+              }
+            : { identifier: identifier.trim(), password },
+        },
       );
-      // Xoá sạch cache cũ trước khi vào — tránh hiện nhầm dữ liệu (dự án, vai trò...) của
-      // phiên đăng nhập trước đó nếu máy này từng test bằng số điện thoại khác.
       qc.clear();
-      await setSession({ ...res.user, signupRole: role }, res.accessToken, res.refreshToken);
+      setJustRegistered(isRegister);
+      await setSession(isRegister ? { ...res.user, signupRole: role } : res.user, res.accessToken, res.refreshToken);
       registerPushToken();
     } catch (e) {
-      Alert.alert('Lỗi', (e as Error).message);
-      setCode('');
+      Alert.alert(isRegister ? 'Không đăng ký được' : 'Không đăng nhập được', (e as Error).message);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCodeChange = (v: string) => {
-    setCode(v);
-    // Tự động xác nhận ngay khi gõ đủ 6 số — chuẩn UX của ô OTP dạng này, khỏi cần bấm thêm nút.
-    if (v.length === OTP_LENGTH && !loading) verify(v);
-  };
+  const field = (key: string, label: string, input: React.ReactNode) => (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      {input}
+      {!!err(key) && <Text style={styles.error}>{err(key)}</Text>}
+    </View>
+  );
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={styles.logoBox}>
-        <Feather name="home" size={28} color="#fff" />
-      </View>
-      <Text style={styles.logo}>Nhật Ký Thi Công</Text>
-      <Text style={styles.tagline}>Quản lý thi công thông minh</Text>
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.scroll}>
+        <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel={APP_NAME} />
+        <Text style={styles.tagline}>{APP_TAGLINE}</Text>
 
-      {!otpSent ? (
-        <>
-          <Text style={styles.label}>Số điện thoại</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="0901 234 567"
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={setPhone}
-          />
-          <Text style={styles.label}>Bạn là</Text>
-          <View style={styles.roleRow}>
-            {([
-              ['OWNER', 'home', 'Chủ nhà', 'Theo dõi tiến độ'],
-              ['MAIN_CONTRACTOR', 'tool', 'Nhà thầu', 'Quản lý dự án'],
-            ] as const).map(([value, icon, title, hint]) => (
-              <TouchableOpacity
-                key={value}
-                style={[styles.roleCard, role === value && styles.roleCardActive]}
-                onPress={() => setRole(value)}
-              >
-                <Feather name={icon} size={20} color={role === value ? colors.primary : colors.textMuted} />
-                <Text style={[styles.roleTitle, role === value && { color: colors.primary }]}>{title}</Text>
-                <Text style={styles.roleHint}>{hint}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          {showReferral ? (
-            <TextInput
-              style={styles.input}
-              placeholder="Mã giới thiệu"
-              autoCapitalize="none"
-              value={referralCode}
-              onChangeText={setReferralCode}
-            />
-          ) : (
-            <TouchableOpacity onPress={() => setShowReferral(true)}>
-              <Text style={styles.referralToggle}>+ Có mã giới thiệu?</Text>
+        {/* Chuyển Đăng nhập / Đăng ký rõ ràng ngay đầu form thay vì link nhỏ ở cuối. */}
+        <View style={styles.segment}>
+          {(['login', 'register'] as const).map((m) => (
+            <TouchableOpacity
+              key={m}
+              style={[styles.segmentItem, mode === m && styles.segmentItemOn]}
+              onPress={() => switchMode(m)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: mode === m }}
+            >
+              <Text style={[styles.segmentText, mode === m && styles.segmentTextOn]}>
+                {m === 'login' ? 'Đăng nhập' : 'Đăng ký'}
+              </Text>
             </TouchableOpacity>
-          )}
-        </>
-      ) : (
-        <>
-          <Text style={styles.otpLabel}>Mã OTP đã gửi {channel === 'ZALO' ? 'qua Zalo' : channel === 'SMS' ? 'qua SMS' : ''} tới</Text>
-          <Text style={styles.phoneDisplay}>{phone}</Text>
-          <OtpInput value={code} onChange={handleCodeChange} autoFocus />
-        </>
-      )}
+          ))}
+        </View>
 
-      {!otpSent && (
+        {isRegister ? (
+          <>
+            {field(
+              'name',
+              'Họ và tên',
+              <TextInput
+                style={[styles.input, !!err('name') && styles.inputError]}
+                placeholder="Nguyễn Văn An"
+                placeholderTextColor={colors.textMuted}
+                autoComplete="name"
+                textContentType="name"
+                value={name}
+                onChangeText={setName}
+              />,
+            )}
+            {field(
+              'email',
+              'Email',
+              <TextInput
+                style={[styles.input, !!err('email') && styles.inputError]}
+                placeholder="an.nguyen@email.com"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                value={email}
+                onChangeText={setEmail}
+              />,
+            )}
+            {field(
+              'phone',
+              'Số điện thoại',
+              <TextInput
+                style={[styles.input, !!err('phone') && styles.inputError]}
+                placeholder="0901 234 567"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                value={phone}
+                onChangeText={setPhone}
+              />,
+            )}
+          </>
+        ) : (
+          field(
+            'identifier',
+            'Email hoặc số điện thoại',
+            <TextInput
+              style={[styles.input, !!err('identifier') && styles.inputError]}
+              placeholder="Email hoặc 0901 234 567"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              autoComplete="username"
+              textContentType="username"
+              value={identifier}
+              onChangeText={setIdentifier}
+            />,
+          )
+        )}
+
+        {field(
+          'password',
+          'Mật khẩu',
+          <View>
+            <TextInput
+              style={[styles.input, styles.passwordInput, !!err('password') && styles.inputError]}
+              placeholder={isRegister ? 'Tối thiểu 6 ký tự' : '••••••••'}
+              placeholderTextColor={colors.textMuted}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
+              textContentType={isRegister ? 'newPassword' : 'password'}
+              value={password}
+              onChangeText={setPassword}
+              onSubmitEditing={isRegister ? undefined : submit}
+              returnKeyType={isRegister ? 'next' : 'go'}
+            />
+            <TouchableOpacity
+              style={styles.eye}
+              onPress={() => setShowPassword((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            >
+              <Feather name={showPassword ? 'eye-off' : 'eye'} size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>,
+        )}
+
+        {isRegister && (
+          <>
+            <Text style={styles.label}>Bạn là</Text>
+            <View style={styles.roleRow}>
+              {([
+                ['OWNER', 'home', 'Chủ nhà', 'Theo dõi tiến độ'],
+                ['MAIN_CONTRACTOR', 'tool', 'Nhà thầu', 'Quản lý dự án'],
+              ] as const).map(([value, icon, title, hint]) => {
+                const active = role === value;
+                return (
+                  <TouchableOpacity
+                    key={value}
+                    style={[styles.roleCard, active && styles.roleCardActive]}
+                    onPress={() => setRole(value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                  >
+                    <Feather name={icon} size={22} color={active ? colors.primary : colors.textMuted} />
+                    <Text style={[styles.roleTitle, active && styles.roleTitleActive]}>{title}</Text>
+                    <Text style={styles.roleHint}>{hint}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {showReferral ? (
+              <TextInput
+                style={[styles.input, { marginBottom: 14 }]}
+                placeholder="Mã giới thiệu"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+                value={referralCode}
+                onChangeText={setReferralCode}
+              />
+            ) : (
+              <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setShowReferral(true)}>
+                <Text style={styles.referralToggle}>+ Có mã giới thiệu?</Text>
+              </TouchableOpacity>
+            )}
+          </>
+        )}
+
         <TouchableOpacity
           style={[styles.button, loading && { opacity: 0.6 }]}
-          disabled={loading || phone.length < 10}
-          onPress={requestOtp}
+          disabled={loading}
+          onPress={submit}
+          accessibilityRole="button"
         >
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Nhận mã qua Zalo</Text>
+            <Text style={styles.buttonText}>{isRegister ? 'Tạo tài khoản' : 'Đăng nhập'}</Text>
           )}
         </TouchableOpacity>
-      )}
 
-      {otpSent && loading && (
-        <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} />
-      )}
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <Text style={styles.dividerText}>hoặc</Text>
+          <View style={styles.dividerLine} />
+        </View>
 
-      {otpSent && (
-        <TouchableOpacity
-          onPress={() => {
-            setOtpSent(false);
-            setCode('');
-          }}
-        >
-          <Text style={styles.link}>Đổi số điện thoại</Text>
+        <TouchableOpacity style={styles.otpButton} onPress={() => router.push('/login/otp')} accessibilityRole="button">
+          <Feather name="smartphone" size={16} color={colors.text} />
+          <Text style={styles.otpButtonText}>Đăng nhập bằng mã OTP</Text>
         </TouchableOpacity>
-      )}
-
-      {!otpSent && (
-        <TouchableOpacity onPress={() => router.push('/login/email')}>
-          <Text style={styles.emailLink}>Dùng email & mật khẩu</Text>
-        </TouchableOpacity>
-      )}
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#fff' },
-  logoBox: { width: 56, height: 56, borderRadius: 14, backgroundColor: colors.primary, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  container: { flex: 1, backgroundColor: '#fff' },
+  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
+  logo: { width: 150, height: 150 / LOGO_RATIO, alignSelf: 'center' },
+  tagline: { textAlign: 'center', color: colors.textMuted, fontSize: 13, marginTop: 8, marginBottom: 20 },
+  segment: { flexDirection: 'row', backgroundColor: '#F1F5F4', borderRadius: 12, padding: 4, marginBottom: 18 },
+  segmentItem: { flex: 1, minHeight: 40, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  segmentItemOn: {
+    backgroundColor: '#fff',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  segmentText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+  segmentTextOn: { color: colors.primary, fontWeight: '700' },
+  field: { marginBottom: 14 },
   label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  roleRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  roleCard: { flex: 1, borderWidth: 1.5, borderColor: '#E5E5E5', borderRadius: 10, padding: 12, alignItems: 'center', gap: 3 },
-  roleCardActive: { borderWidth: 2, borderColor: '#22C55E', backgroundColor: colors.primaryLight },
-  roleTitle: { fontSize: 13, fontWeight: '700', color: colors.text },
-  roleHint: { fontSize: 11, color: colors.textMuted },
-  emailLink: { textAlign: 'center', color: colors.textMuted, fontSize: 13, marginTop: 18 },
-  backRow: {
-    position: 'absolute',
-    top: 56,
-    left: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  backText: { color: colors.primary, fontWeight: '600', fontSize: 13 },
-  logo: { fontSize: 40, fontWeight: '800', color: colors.primary, textAlign: 'center' },
-  tagline: { textAlign: 'center', color: colors.textMuted, marginBottom: 32, marginTop: 8 },
   input: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 16, color: colors.text,
-    marginBottom: 12,
-  },
-  otpLabel: { textAlign: 'center', color: colors.textMuted, fontSize: 13 },
-  phoneDisplay: {
-    textAlign: 'center',
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    marginTop: 4,
-    marginBottom: 18,
-  },
-  otpRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginBottom: 8,
-  },
-  otpBox: {
-    flex: 1,
-    aspectRatio: 1,
+    backgroundColor: '#fff',
     borderWidth: 1.5,
     borderColor: colors.border,
     borderRadius: 12,
-    backgroundColor: colors.card,
+    paddingHorizontal: 14,
+    minHeight: 48,
+    fontSize: 15,
+    color: colors.text,
+  },
+  inputError: { borderColor: colors.danger },
+  passwordInput: { paddingRight: 48 },
+  eye: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
+  error: { color: colors.danger, fontSize: 12, marginTop: 4 },
+  roleRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  roleCard: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#fff',
+  },
+  roleCardActive: { borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  roleTitle: { fontSize: 13, fontWeight: '700', color: colors.text },
+  roleTitleActive: { color: colors.primary },
+  roleHint: { fontSize: 11, color: colors.textMuted },
+  referralToggle: { color: colors.textMuted, fontSize: 13, marginBottom: 14, textAlign: 'center' },
+  button: { backgroundColor: colors.primary, borderRadius: 12, minHeight: 50, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 18 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  dividerText: { color: colors.textMuted, fontSize: 12 },
+  otpButton: {
+    flexDirection: 'row',
+    gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  otpBoxActive: { borderColor: colors.primary },
-  otpDigit: { fontSize: 22, fontWeight: '800', color: colors.text },
-  otpHiddenInput: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0.01,
-    fontSize: 1,
-  },
-  button: {
-    backgroundColor: colors.primary,
+    minHeight: 48,
     borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 4,
+    borderWidth: 1.5,
+    borderColor: colors.border,
   },
-  buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  link: { color: colors.primary, textAlign: 'center', marginTop: 16 },
-  referralToggle: { color: colors.textMuted, fontSize: 13, marginBottom: 12, textAlign: 'center' },
+  otpButtonText: { color: colors.text, fontWeight: '600', fontSize: 14 },
 });

@@ -2,8 +2,9 @@ import { Feather } from '@/components/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { colors, roleLabel } from '@/theme';
 import type { Project, Review } from '@/types';
 
@@ -96,11 +97,12 @@ export default function ReviewMembersScreen() {
   });
   const project = projects?.find((p) => p.id === projectId);
 
-  const { data: reviews, isLoading } = useQuery({
+  const { data: reviews, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['project-reviews', projectId],
     queryFn: () => api<Review[]>(`/projects/${projectId}/reviews`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const members = (project?.members ?? []).filter((m) => m.role !== 'OWNER');
 
@@ -113,7 +115,7 @@ export default function ReviewMembersScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
           Đánh giá giúp thành viên xây dựng uy tín ở tab Khám phá cho các chủ nhà khác. Mỗi thành
@@ -121,8 +123,9 @@ export default function ReviewMembersScreen() {
         </Text>
       </View>
 
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
-      {members.length === 0 && !isLoading && (
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
+      {members.length === 0 && !isLoading && !isError && (
         <Text style={styles.empty}>Dự án không có thành viên nào ngoài chủ nhà.</Text>
       )}
       {members.map((m) => (

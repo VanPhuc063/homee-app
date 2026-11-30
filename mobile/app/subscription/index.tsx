@@ -23,8 +23,11 @@ export default function SubscriptionHub() {
               <>
                 <Text style={styles.statusTitle}>{status.plan.label}</Text>
                 <Text style={styles.statusSub}>
-                  {status.plan.isAutoRenewing ? 'Tự động gia hạn' : 'Hết hạn'}
-                  {status.plan.expiresAt ? ` · ${fmtDate(status.plan.expiresAt)}` : ''}
+                  {status.plan.isTrial
+                    ? `Dùng thử${status.plan.expiresAt ? ` đến hết ${fmtDate(status.plan.expiresAt)}` : ''} · mua gói trên app để dùng tiếp`
+                    : `${status.plan.isAutoRenewing ? 'Tự động gia hạn' : 'Hết hạn'}${
+                        status.plan.expiresAt ? ` · ${fmtDate(status.plan.expiresAt)}` : ''
+                      }`}
                 </Text>
               </>
             ) : (

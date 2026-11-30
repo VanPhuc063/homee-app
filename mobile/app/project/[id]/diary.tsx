@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   Alert,
   FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { colors } from '@/theme';
 import type { ActivityKind, ActivityLog } from '@/types';
 
@@ -57,11 +59,12 @@ export default function DiaryScreen() {
   const qc = useQueryClient();
   const [note, setNote] = useState('');
 
-  const { data: logs, isLoading } = useQuery({
+  const { data: logs, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['activity', projectId],
     queryFn: () => api<ActivityLog[]>(`/projects/${projectId}/activity`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const addNote = useMutation({
     mutationFn: () =>
@@ -74,7 +77,7 @@ export default function DiaryScreen() {
   });
 
   return (
-    <FlatList
+    <FlatList refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
       data={logs ?? []}
@@ -103,7 +106,8 @@ export default function DiaryScreen() {
               <Text style={styles.noteBtnText}>{addNote.isPending ? 'Đang lưu…' : 'Thêm ghi chú'}</Text>
             </TouchableOpacity>
           </View>
-          {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+          {isLoading && <LoadingView />}
+          {isError && <ErrorView error={error} onRetry={refetch} />}
         </View>
       }
       ListEmptyComponent={!isLoading ? <Text style={styles.empty}>Chưa có nhật ký nào.</Text> : null}

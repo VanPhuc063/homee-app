@@ -6,7 +6,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacit
 import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
 import { connectDriveFlow } from '@/googleDrive';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 
 const TELEGRAM_EVENTS = [
   'Nhà thầu gửi báo cáo mới',
@@ -59,7 +59,7 @@ export default function Onboarding() {
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Cấu trúc thư mục</Text>
-          <Text style={styles.tree}>📁 Nhật Ký Thi Công/</Text>
+          <Text style={styles.tree}>📁 Homee/</Text>
           <Text style={[styles.tree, { paddingLeft: 16 }]}>📁 [Tên dự án]/</Text>
           {['Báo cáo/', 'Ảnh/', 'Video/', 'Vật tư/'].map((f) => (
             <Text key={f} style={[styles.tree, { paddingLeft: 32 }]}>
@@ -77,7 +77,7 @@ export default function Onboarding() {
             • Ảnh, video lưu vào Google Drive của chính tài khoản bạn kết nối — app không giữ bản sao.{'\n'}• Drive miễn phí có 15GB. Video chiếm nhiều dung lượng, app tự nén video trước khi tải lên.{'\n'}• Có thể bỏ qua và kết nối sau ở Hồ sơ — cần kết nối trước khi tạo dự án.
           </Text>
         </View>
-        <TouchableOpacity onPress={() => setStep('telegram')}>
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setStep('telegram')}>
           <Text style={styles.skip}>Bỏ qua, thiết lập sau →</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -108,7 +108,7 @@ export default function Onboarding() {
       >
         <Text style={styles.buttonText}>Kết nối Telegram Bot</Text>
       </TouchableOpacity>
-      <TouchableOpacity onPress={() => router.replace('/')}>
+      <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => router.replace('/')}>
         <Text style={styles.skip}>Bỏ qua, thiết lập sau →</Text>
       </TouchableOpacity>
     </ScrollView>

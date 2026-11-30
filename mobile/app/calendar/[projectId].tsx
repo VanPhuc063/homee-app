@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { useAuth } from '@/store/auth';
 import { colors } from '@/theme';
 import type { Phase, Project } from '@/types';
@@ -44,11 +45,12 @@ export default function ConstructionCalendar() {
   const project = projects?.find((p) => p.id === projectId);
   const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
 
-  const { data: phases, isLoading } = useQuery({
+  const { data: phases, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['phases', projectId],
     queryFn: () => api<Phase[]>(`/projects/${projectId}/phases`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const ordered = [...(phases ?? [])].sort((a, b) => a.order - b.order);
   const rangeStart = ordered.length ? new Date(ordered[0].plannedStartDate) : null;
@@ -65,7 +67,7 @@ export default function ConstructionCalendar() {
   })();
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
           {project?.constructionStartDate
@@ -85,7 +87,8 @@ export default function ConstructionCalendar() {
         </TouchableOpacity>
       )}
 
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
       {!isLoading && ordered.length === 0 && <Text style={styles.empty}>Chưa có hạng mục nào.</Text>}
 
       {rangeStart && rangeEnd && (

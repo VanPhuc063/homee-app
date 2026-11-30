@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
+import { FilterChips } from '@/components/FilterChips';
 import { colors } from '@/theme';
 import type { Product } from '@/types';
 
@@ -19,35 +21,31 @@ export default function ShopScreen() {
     ...(category !== 'Tất cả' ? { category } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
   }).toString();
-  const { data: products, isLoading } = useQuery({
+  const { data: products, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['products', category, search.trim()],
     queryFn: () => api<Product[]>(`/products${query ? `?${query}` : ''}`),
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   return (
-    <FlatList
+    <FlatList refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       data={products ?? []}
       keyExtractor={(p) => p.id}
-      keyboardShouldPersistTaps="handled"
       ListHeaderComponent={
         <>
           <Text style={styles.subtitle}>Sản phẩm + link Shopee</Text>
           <View style={styles.searchBox}>
             <Feather name="search" size={16} color={colors.textMuted} />
-            <TextInput style={styles.searchInput} placeholder="Tìm sản phẩm..." value={search} onChangeText={setSearch} />
+            <TextInput style={styles.searchInput} placeholder="Tìm sản phẩm..." placeholderTextColor={colors.textMuted} value={search} onChangeText={setSearch} returnKeyType="search" clearButtonMode="while-editing" />
           </View>
-          <View style={styles.catRow}>
-            {CATEGORIES.map((c) => (
-              <TouchableOpacity key={c} onPress={() => setCategory(c)}>
-                <Text style={[styles.cat, category === c && styles.catOn]}>{c}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <FilterChips options={CATEGORIES} value={category} onChange={setCategory} />
         </>
       }
-      ListEmptyComponent={!isLoading ? <Text style={styles.empty}>Không tìm thấy sản phẩm phù hợp.</Text> : null}
+      ListEmptyComponent={isLoading ? <LoadingView /> : isError ? <ErrorView error={error} onRetry={refetch} /> : <Text style={styles.empty}>Không tìm thấy sản phẩm phù hợp.</Text>}
       renderItem={({ item }) => {
         const offer = item.offers.find((o) => o.affiliateUrl) ?? item.offers[0];
         return (
@@ -86,9 +84,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text },
-  catRow: { flexDirection: 'row', gap: 20, marginVertical: 14, paddingHorizontal: 4 },
-  cat: { fontSize: 12, color: colors.text },
-  catOn: { color: colors.primary, fontWeight: '700' },
   card: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 14, marginBottom: 10 },
   emoji: { fontSize: 22, textAlign: 'center', marginVertical: 14 },
   name: { fontSize: 14, fontWeight: '700', color: colors.text },

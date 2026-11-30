@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
 import { isoDay } from '@/components/DayStrip';
 import { mediaThumbUrl } from '@/media';
@@ -26,7 +27,7 @@ function dayLabel(iso: string) {
 export default function ReportTimeline() {
   const { id } = useGlobalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, refetch, isRefetching } = useInfiniteQuery({
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, error, refetch, isRefetching } = useInfiniteQuery({
     queryKey: ['report-feed', id],
     queryFn: ({ pageParam }) =>
       api<{ items: ReportFeedItem[]; nextBefore: string | null }>(
@@ -119,7 +120,7 @@ export default function ReportTimeline() {
         </>
       }
       ListEmptyComponent={
-        isLoading ? <ActivityIndicator style={{ marginTop: 24 }} /> : <Text style={styles.empty}>Chưa có báo cáo nào.</Text>
+        isLoading ? <LoadingView /> : isError ? <ErrorView error={error} onRetry={refetch} /> : <Text style={styles.empty}>Chưa có báo cáo nào.</Text>
       }
       ListFooterComponent={isFetchingNextPage ? <ActivityIndicator style={{ marginTop: 8 }} /> : null}
       renderItem={({ item, index }) => {

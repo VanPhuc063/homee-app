@@ -22,8 +22,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { api, uploadPlanImport } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { useAuth } from '@/store/auth';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 import type {
   AvailablePhase,
   ImportScheduleComparison,
@@ -165,12 +166,12 @@ function DurationRow({
       <Feather name="clock" size={13} color={colors.textMuted} />
       <Text style={styles.durationText}>Dự kiến {phase.plannedDurationDays} ngày</Text>
       {canEdit && (
-        <TouchableOpacity hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={startEditing}>
-          <Feather name="edit-2" size={12} color={colors.primary} />
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={startEditing} accessibilityLabel="Sửa thời gian dự kiến">
+          <Feather name="edit-2" size={14} color={colors.primary} />
         </TouchableOpacity>
       )}
       {!canEdit && canPropose && (
-        <TouchableOpacity onPress={startEditing}>
+        <TouchableOpacity hitSlop={HIT_SLOP} onPress={startEditing}>
           <Text style={styles.proposeLink}>Đề xuất đổi</Text>
         </TouchableOpacity>
       )}
@@ -381,7 +382,9 @@ function PhasePlanCard({
             {canRemovePhase && (
               <TouchableOpacity
                 style={styles.removePhaseBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={canEdit ? 'Xoá hạng mục' : 'Đề xuất xoá hạng mục'}
                 onPress={(e) => {
                   e.stopPropagation();
                   Alert.alert(
@@ -401,8 +404,9 @@ function PhasePlanCard({
                   );
                 }}
               >
-                <Feather name="trash-2" size={13} color={colors.danger} />
-                <Text style={styles.removePhaseText}>{canEdit ? 'Xoá hạng mục' : 'Đề xuất xoá'}</Text>
+                {/* Chỉ icon — nhãn chữ chiếm ~110pt làm tên hạng mục bị ép xuống 2-3 dòng trên điện thoại.
+                    Hộp xác nhận ngay sau đó nói rõ hành động. */}
+                <Feather name="trash-2" size={16} color={colors.danger} />
               </TouchableOpacity>
             )}
             <Text style={styles.chevron}>{expanded ? '▴' : '▾'}</Text>
@@ -588,7 +592,7 @@ export default function PlanEditor() {
   const canPropose = myRole === 'MAIN_CONTRACTOR' || (myRole === 'OWNER' && isActive);
   const canApprove = myRole === 'OWNER' && isPlanning;
 
-  const { data: phases, isLoading } = useQuery({
+  const { data: phases, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['phases', projectId],
     queryFn: () => api<Phase[]>(`/projects/${projectId}/phases`),
     enabled: !!projectId,
@@ -773,7 +777,7 @@ export default function PlanEditor() {
   });
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
       scrollEnabled={scrollEnabled}
@@ -898,7 +902,8 @@ export default function PlanEditor() {
         </View>
       )}
 
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
       {(displayPhases ?? []).map((phase, index) => (
         <PhasePlanCard
           key={phase.id}
@@ -1075,16 +1080,13 @@ const styles = StyleSheet.create({
   },
   phaseTitle: { fontSize: 14, fontWeight: '700', color: colors.text, flexShrink: 1 },
   removePhaseBtn: {
-    flexDirection: 'row',
+    width: 34,
+    height: 34,
     alignItems: 'center',
-    gap: 5,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#FEF2F2',
   },
-  removePhaseText: { color: colors.danger, fontWeight: '700', fontSize: 12 },
   chevron: { fontSize: 14, color: colors.textMuted, fontWeight: '700' },
   durationRow: {
     flexDirection: 'row',

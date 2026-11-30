@@ -17,7 +17,7 @@ import {
 import { api } from '@/api/client';
 import { connectDriveFlow, disconnectDriveAccount, listDriveAccounts } from '@/googleDrive';
 import { useAuth } from '@/store/auth';
-import { colors, projectStatusMeta, roleLabel } from '@/theme';
+import { colors, projectStatusMeta, roleLabel, HIT_SLOP } from '@/theme';
 import type { GoogleDriveAccount, Project, ProjectInvite, ProjectRole } from '@/types';
 
 interface MeFull {
@@ -206,7 +206,7 @@ export default function Profile() {
     ]);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.card}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{(user?.name ?? '?').charAt(0).toUpperCase()}</Text>
@@ -368,7 +368,7 @@ export default function Profile() {
         <View key={acc.id} style={styles.driveRow}>
           <Text style={styles.driveEmail}>{acc.email}</Text>
           <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={HIT_SLOP}
               disabled={reconnectingId === acc.id}
               onPress={() => handleReconnectDrive(acc)}
             >
@@ -378,7 +378,7 @@ export default function Profile() {
                 <Text style={styles.driveReconnect}>Kết nối lại</Text>
               )}
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={HIT_SLOP}
               disabled={disconnect.isPending}
               onPress={() =>
                 Alert.alert('Ngắt kết nối tài khoản này?', acc.email, [
@@ -416,7 +416,7 @@ export default function Profile() {
       {meFull?.telegramChatId ? (
         <View style={styles.driveRow}>
           <Text style={styles.driveEmail}>Đã kết nối Telegram</Text>
-          <TouchableOpacity
+          <TouchableOpacity hitSlop={HIT_SLOP}
             disabled={disconnectTelegram.isPending}
             onPress={() =>
               Alert.alert('Ngắt kết nối Telegram?', undefined, [

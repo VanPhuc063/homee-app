@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
 import { colors, teamTypeColor, teamTypeIcon } from '@/theme';
 import type { TeamOverview } from '@/types';
@@ -18,26 +19,28 @@ function todayLabel(): string {
 export default function TeamsOverview() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
 
-  const { data: teams, isLoading } = useQuery({
+  const { data: teams, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['teams', projectId],
     queryFn: () => api<TeamOverview[]>(`/projects/${projectId}/teams`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const totalPresent = (teams ?? []).reduce((sum, t) => sum + t.presentToday, 0);
   const totalAbsent = (teams ?? []).reduce((sum, t) => sum + t.absentToday, 0);
   const checkedInCount = (teams ?? []).filter((t) => t.checkedInToday).length;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.headerRow}>
         <Text style={styles.headerTitle}>Điểm danh hôm nay</Text>
         <Text style={styles.headerDate}>{todayLabel()}</Text>
       </View>
 
-      {isLoading && <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
 
-      {!isLoading && (
+      {!isLoading && !isError && (
         <View style={styles.summaryRow}>
           <View style={styles.summaryCard}>
             <Text style={[styles.summaryValue, { color: colors.success }]}>{totalPresent}</Text>
@@ -56,7 +59,7 @@ export default function TeamsOverview() {
         </View>
       )}
 
-      {!isLoading && (teams ?? []).length === 0 && (
+      {!isLoading && !isError && (teams ?? []).length === 0 && (
         <Text style={styles.empty}>Chưa có đội trưởng nào — mời thầu phụ và chọn "Đội trưởng" ở tab Thành viên.</Text>
       )}
 

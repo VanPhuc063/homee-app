@@ -1,6 +1,7 @@
 import { Feather } from '@/components/Feather';
 import { Tabs, useLocalSearchParams, useRouter } from 'expo-router';
 import { ProjectChat } from '@/chat/ProjectChat';
+import { GlassTabBar } from '@/components/GlassTabBar';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { usePendingUploads } from '@/offline/uploadQueue';
 import { colors } from '@/theme';
@@ -48,11 +49,9 @@ export default function ProjectTabsLayout() {
             <Feather name="chevron-left" size={26} color={colors.primary} />
           </TouchableOpacity>
         ),
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        tabBarStyle: { borderTopColor: colors.border },
+        sceneStyle: { backgroundColor: colors.bg },
       }}
+      tabBar={(props) => <GlassTabBar {...props} />}
     >
       <Tabs.Screen
         name="index"

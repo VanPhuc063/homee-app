@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,8 +11,9 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
-import { colors, roleLabel } from '@/theme';
+import { colors, roleLabel, CHIP_HIT_SLOP } from '@/theme';
 import type { CrewMember, ProjectRole } from '@/types';
 
 const DEFAULT_ROLE_OPTIONS: ProjectRole[] = ['SUB_CONTRACTOR', 'SUPERVISOR'];
@@ -22,10 +24,11 @@ export default function Crew() {
   const [name, setName] = useState('');
   const [defaultRole, setDefaultRole] = useState<ProjectRole>('SUB_CONTRACTOR');
 
-  const { data: crew, isLoading } = useQuery({
+  const { data: crew, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['crew'],
     queryFn: () => api<CrewMember[]>('/me/crew'),
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const addCrew = useMutation({
     mutationFn: () =>
@@ -52,15 +55,16 @@ export default function Crew() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <Text style={styles.hint}>
         Danh sách thợ/thầu phụ quen thuộc của riêng bạn, dùng để mời nhanh khi bạn làm thầu chính ở
         bất kỳ công trình nào, không phải gõ lại số điện thoại mỗi lần.
       </Text>
 
       <Text style={styles.section}>Thành viên đã lưu</Text>
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
-      {!isLoading && (crew ?? []).length === 0 && (
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
+      {!isLoading && !isError && (crew ?? []).length === 0 && (
         <Text style={styles.empty}>Chưa có ai trong đội của bạn.</Text>
       )}
       {(crew ?? []).map((m) => (
@@ -90,7 +94,7 @@ export default function Crew() {
         <Text style={styles.label}>Vai trò mặc định</Text>
         <View style={styles.chipRow}>
           {DEFAULT_ROLE_OPTIONS.map((r) => (
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
               key={r}
               style={[styles.chip, defaultRole === r && styles.chipActive]}
               onPress={() => setDefaultRole(r)}

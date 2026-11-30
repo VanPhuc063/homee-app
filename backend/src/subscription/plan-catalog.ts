@@ -95,3 +95,14 @@ export function planByProductId(productId: string): { plan: SubscriptionPlan; de
   );
   return entry ? { plan: entry[0], def: entry[1] } : null;
 }
+
+/// Gói do admin tạo tay (không qua App Store/Google Play) phân biệt bằng tiền tố transactionId —
+/// không cần thêm cột/migration. "Tặng" = khuyến mãi/bù lỗi; "Dùng thử" = cho khách trải nghiệm
+/// trước khi cài app mua thật (xem AdminService.activateTrial).
+export const ADMIN_GRANT_TX_PREFIX = 'admin-grant-';
+export const ADMIN_TRIAL_TX_PREFIX = 'admin-trial-';
+export const DEFAULT_TRIAL_DAYS = 14;
+
+export function isTrialSubscription(transactionId: string): boolean {
+  return transactionId.startsWith(ADMIN_TRIAL_TX_PREFIX);
+}

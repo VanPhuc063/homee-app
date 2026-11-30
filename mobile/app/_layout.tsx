@@ -4,6 +4,7 @@ import 'react-native-gesture-handler';
 import '@/polyfills';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -19,6 +20,11 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 2, staleTime: 15_000 } },
 });
 
+// Giữ splash (logo Nhật Ký An Cư, cấu hình ở app.json) cho tới khi đọc xong phiên đăng nhập —
+// nếu không, giữa splash và màn đầu sẽ nháy 1 khung trắng (AuthGate render null lúc chưa hydrate).
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+SplashScreen.setOptions({ fade: true, duration: 250 });
+
 function AuthGate({ children }: { children: React.ReactNode }) {
   const { user, hydrated, hydrate, justRegistered, setJustRegistered } = useAuth();
   const segments = useSegments();
@@ -29,13 +35,20 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   }, [hydrate]);
 
   useEffect(() => {
+    if (hydrated) SplashScreen.hideAsync().catch(() => undefined);
+  }, [hydrated]);
+
+  useEffect(() => {
     if (!hydrated) return;
     const inLogin = segments[0] === 'login';
     if (!user && !inLogin) router.replace('/login');
     if (user && inLogin) {
       router.replace(justRegistered ? '/onboarding' : '/');
-      setJustRegistered(false);
+      return;
     }
+    // Chỉ xoá cờ SAU KHI đã rời màn login — xoá ngay sau replace() làm effect chạy lại lúc
+    // segments vẫn là 'login' (điều hướng chưa xong) → bị replace('/') đè, bỏ qua onboarding.
+    if (user && justRegistered) setJustRegistered(false);
   }, [user, hydrated, segments, router, justRegistered, setJustRegistered]);
 
   // Mở lại app khi đã đăng nhập sẵn (không qua màn login) — làm mới push token phòng khi đổi

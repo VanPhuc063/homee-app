@@ -32,6 +32,9 @@ export function resolveNotificationRoute(n: Notification): string | null {
     case 'PAYMENT_ELIGIBLE':
       return projectId ? `/payments/${projectId}` : null;
 
+    case 'SUBSCRIPTION_TRIAL':
+      return '/subscription';
+
     case 'PLAN_APPROVED':
     case 'PROPOSAL_CREATED':
     case 'PROPOSAL_DECIDED':

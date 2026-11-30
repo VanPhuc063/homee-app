@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { useAuth } from '@/store/auth';
 import { colors, roleLabel } from '@/theme';
 import type { Candidate, Phase, Project, ProjectRole } from '@/types';
@@ -24,7 +25,7 @@ export default function CandidateDetail() {
   const [stepIds, setStepIds] = useState<string[]>([]);
   const [expandedPhaseCode, setExpandedPhaseCode] = useState<string | null>(null);
 
-  const { data: candidate, isLoading } = useQuery({
+  const { data: candidate, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['candidate', candidateId],
     queryFn: () => api<Candidate>(`/directory/candidates/${candidateId}`),
     enabled: !!candidateId,
@@ -91,10 +92,12 @@ export default function CandidateDetail() {
     onError: (e) => Alert.alert('Không mời được', (e as Error).message),
   });
 
-  if (isLoading || !candidate) {
+  if (isLoading) return <LoadingView fullScreen />;
+  if (isError) return <ErrorView fullScreen error={error} onRetry={refetch} />;
+  if (!candidate) {
     return (
       <View style={styles.container}>
-        <Text style={styles.empty}>{isLoading ? 'Đang tải…' : 'Không tìm thấy ứng viên này.'}</Text>
+        <Text style={styles.empty}>Không tìm thấy ứng viên này.</Text>
       </View>
     );
   }
@@ -132,7 +135,7 @@ export default function CandidateDetail() {
 
       <Text style={styles.section}>Kinh nghiệm</Text>
       {candidate.completedProjects.length === 0 ? (
-        <Text style={styles.meta}>Chưa có dự án hoàn thành nào trên Homeee.</Text>
+        <Text style={styles.meta}>Chưa có dự án hoàn thành nào trên Nhật Ký An Cư.</Text>
       ) : (
         candidate.completedProjects.map((c) => (
           <Text key={c.role} style={styles.meta}>

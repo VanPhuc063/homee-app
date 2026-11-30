@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { MoneyPanel } from '@/payments/MoneyPanel';
 import { useAuth } from '@/store/auth';
 import { colors } from '@/theme';
@@ -26,11 +28,12 @@ export default function Payments() {
   const [amount, setAmount] = useState('');
   const [phaseId, setPhaseId] = useState<string | null>(null);
 
-  const { data: stages } = useQuery({
+  const { data: stages, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['payments', projectId],
     queryFn: () => api<PaymentStage[]>(`/projects/${projectId}/payment-stages`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
   const { data: projects } = useQuery({
     queryKey: ['projects'],
     queryFn: () => api<Project[]>('/projects'),
@@ -93,12 +96,18 @@ export default function Payments() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      style={styles.container}
+      contentContainerStyle={{ padding: 16 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
       <MoneyPanel projectId={projectId!} />
       <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, marginBottom: 8 }}>Thanh toán theo đợt</Text>
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
-          Homeee không giữ tiền của bạn. App chỉ khóa/mở điều kiện ứng tiền theo tiến độ đã được
+          Nhật Ký An Cư không giữ tiền của bạn. App chỉ khóa/mở điều kiện ứng tiền theo tiến độ đã được
           duyệt, việc chuyển tiền do bạn và thầu thực hiện trực tiếp.
         </Text>
       </View>
@@ -153,6 +162,8 @@ export default function Payments() {
         </View>
       )}
 
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
       {(stages ?? []).map((s) => {
         const meta = statusMeta[s.status];
         return (
@@ -195,7 +206,7 @@ export default function Payments() {
         );
       })}
 
-      {(stages ?? []).length === 0 && (
+      {!isLoading && !isError && (stages ?? []).length === 0 && (
         <Text style={styles.empty}>
           Chưa thiết lập đợt ứng tiền. Thầu chính hoặc chủ nhà tạo các đợt gắn với mốc hạng mục khi
           lập kế hoạch.

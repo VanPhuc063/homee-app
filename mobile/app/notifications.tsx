@@ -3,9 +3,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { resolveNotificationRoute } from '@/notificationRoutes';
 import { formatRelativeTime } from '@/time';
-import { colors } from '@/theme';
+import { colors, HIT_SLOP } from '@/theme';
 import type { Notification } from '@/types';
 
 // Kiểu thẻ theo loại (mockup 10): viền xanh = báo cáo mới, viền đỏ + tiêu đề đỏ = không đạt/lỗi;
@@ -15,6 +16,7 @@ function styleFor(type: string): { border?: string; titleColor?: string; emoji?:
   if (['STEP_SUBMITTED', 'TEAM_REPORT_SUBMITTED', 'WORKFORCE_REPORT'].includes(type)) return { border: '#BBF7D0' };
   if (type.startsWith('MATERIAL')) return { emoji: '📦' };
   if (type === 'AI_DAILY_SUMMARY') return { emoji: '✨' };
+  if (type === 'SUBSCRIPTION_TRIAL') return { emoji: '🎁', border: '#BBF7D0' };
   if (type.includes('COMMENT') || type === 'REVIEW_RECEIVED') return { emoji: '💬' };
   return {};
 }
@@ -30,10 +32,11 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const [markingAll, setMarkingAll] = useState(false);
 
-  const { data, isLoading, isRefetching, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => api<Notification[]>('/me/notifications'),
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const markRead = useMutation({
     mutationFn: (id: string) => api(`/me/notifications/${id}/read`, { method: 'PATCH' }),
@@ -63,20 +66,20 @@ export default function NotificationsScreen() {
         data={items}
         keyExtractor={(n) => n.id}
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
-        refreshing={isRefetching}
-        onRefresh={refetch}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
         ListHeaderComponent={
           <View style={styles.headerRow}>
             <Text style={styles.newCount}>{unreadCount} thông báo mới</Text>
             {hasUnread && (
-              <TouchableOpacity disabled={markingAll} onPress={() => markAllRead.mutate()}>
+              <TouchableOpacity hitSlop={HIT_SLOP} disabled={markingAll} onPress={() => markAllRead.mutate()}>
                 <Text style={styles.markAllText}>{markingAll ? 'Đang đánh dấu…' : 'Đánh dấu đã đọc'}</Text>
               </TouchableOpacity>
             )}
           </View>
         }
         ListEmptyComponent={
-          !isLoading ? <Text style={styles.empty}>Chưa có thông báo nào.</Text> : null
+          isLoading ? <LoadingView /> : isError ? <ErrorView error={error} onRetry={refetch} /> : <Text style={styles.empty}>Chưa có thông báo nào.</Text>
         }
         renderItem={({ item }) => {
           const route = resolveNotificationRoute(item);

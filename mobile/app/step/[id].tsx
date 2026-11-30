@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { launchCamera, launchImageLibrary } from '@/imagePicker';
 import { api, approveStepWithEquipmentPhoto, uploadEvidence } from '@/api/client';
+import { ErrorView, LoadingView } from '@/components/StateViews';
 import { AiLocked, useAiUnlocked } from '@/ai/AiLocked';
 import { AfterReportSheet, useAdsAllowed, useAfterReportSheet } from '@/ads/Ads';
 import { Feather } from '@/components/Feather';
@@ -24,7 +25,7 @@ import { compressIfVideo } from '@/offline/compress';
 import { enqueueEvidence, isNetworkError, runOrQueue, usePendingUploads } from '@/offline/uploadQueue';
 import { mediaOpenUrl, mediaThumbUrl } from '@/media';
 import { useAuth } from '@/store/auth';
-import { colors, roleColor, roleLabel, stepStatusMeta } from '@/theme';
+import { colors, roleColor, roleLabel, stepStatusMeta, CHIP_HIT_SLOP } from '@/theme';
 import type { AiStepReview, CommentT, Evidence, Project, Step } from '@/types';
 
 const initials = (name: string) =>
@@ -72,7 +73,7 @@ export default function StepDetail() {
   const [equipmentPhoto, setEquipmentPhoto] = useState<{ uri: string; type: string } | null>(null);
   const [capturingEquipment, setCapturingEquipment] = useState(false);
 
-  const { data: step } = useQuery({
+  const { data: step, isError: stepError, error: stepErr, refetch: refetchStep } = useQuery({
     queryKey: ['step', id],
     queryFn: () => api<Step>(`/steps/${id}`),
     enabled: !!id,
@@ -173,7 +174,7 @@ export default function StepDetail() {
   });
 
   if (!step) {
-    return <ActivityIndicator style={{ marginTop: 60 }} color={colors.primary} />;
+    return stepError ? <ErrorView fullScreen error={stepErr} onRetry={refetchStep} /> : <LoadingView fullScreen />;
   }
 
   const viewerEvidence: Evidence | null =
@@ -229,7 +230,7 @@ export default function StepDetail() {
         {step.floorLabel ? `${step.floorLabel} — ` : ''}Bước nhỏ {step.order}: {step.name}
       </Text>
       <View style={styles.row}>
-        <Text style={[styles.statusChip, { color: meta.color, borderColor: meta.color }]}>{meta.label}</Text>
+        <Text numberOfLines={1} style={[styles.statusChip, { color: meta.color, borderColor: meta.color }]}>{meta.label}</Text>
         {!!step.acceptance && <Text style={styles.req} numberOfLines={2}>Tiêu chí: {step.acceptance}</Text>}
       </View>
       {myRole === 'SUB_CONTRACTOR' && !isPhaseAssigned && (
@@ -295,7 +296,7 @@ export default function StepDetail() {
           <Text style={styles.tagTitle}>@ Tag thành viên</Text>
           <View style={styles.tagRow}>
             {tagMembers.map((m) => (
-              <TouchableOpacity
+              <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                 key={m.userId}
                 style={styles.tagChip}
                 onPress={() => (activeEvidenceId ? insertTag(m.user.name) : setComment((c) => `${c}@${m.user.name} `))}
@@ -566,7 +567,7 @@ const styles = StyleSheet.create({
   tagTitle: { fontSize: 12, fontWeight: '700', color: '#2563EB', marginBottom: 8 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tagChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  tagInitials: { fontSize: 9, color: colors.textMuted },
+  tagInitials: { fontSize: 10, color: colors.textMuted },
   tagName: { fontSize: 12, color: colors.text },
   reviewBox: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 12, marginTop: 14 },
   reviewTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
@@ -610,8 +611,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     overflow: 'hidden',
+    // Badge trạng thái không được co/xuống dòng khi tiêu chí bên cạnh dài.
+    flexShrink: 0,
   },
-  req: { color: colors.textMuted, fontSize: 13 },
+  req: { color: colors.textMuted, fontSize: 13, flex: 1 },
   mandatoryNote: {
     marginTop: 10,
     backgroundColor: '#FEF3C7',

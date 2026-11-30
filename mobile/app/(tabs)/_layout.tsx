@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Feather } from '@/components/Feather';
 import { Tabs } from 'expo-router';
 import { api } from '@/api/client';
+import { GlassTabBar } from '@/components/GlassTabBar';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/store/auth';
 import { colors } from '@/theme';
@@ -21,15 +22,13 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      tabBar={(props) => <GlassTabBar {...props} />}
       screenOptions={{
         headerTintColor: colors.primary,
         headerTitleStyle: { fontWeight: '600' },
         headerShadowVisible: false,
         headerRight: () => <NotificationBell />,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        tabBarStyle: { borderTopColor: colors.border },
+        sceneStyle: { backgroundColor: colors.bg },
       }}
     >
       <Tabs.Screen

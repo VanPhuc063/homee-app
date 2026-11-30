@@ -14,6 +14,6 @@ export function useSubscriptionPurchase() {
     queryFn: () => api<SubscriptionStatus>('/me/subscription'),
   });
   const buy = async (_def: PlanDef) =>
-    Alert.alert('Mua trên app', 'Bản web chưa hỗ trợ thanh toán. Cài app Homeee trên iOS/Android để mua gói.');
+    Alert.alert('Mua trên app', 'Bản web chưa hỗ trợ thanh toán. Cài app Nhật Ký An Cư trên iOS/Android để mua gói.');
   return { plans, plansLoading, status, connected: true, buy, verifying: false };
 }

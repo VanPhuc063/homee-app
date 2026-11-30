@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,11 +15,12 @@ import {
 } from 'react-native';
 import { launchCamera, launchImageLibrary } from '@/imagePicker';
 import { api, uploadMaterialCheckPhoto } from '@/api/client';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
 import { showDriveUploadError } from '@/googleDrive';
 import { mediaThumbUrl } from '@/media';
 import { useAuth } from '@/store/auth';
-import { colors, materialCategoryLabel, materialItemStatusMeta } from '@/theme';
+import { colors, materialCategoryLabel, materialItemStatusMeta, CHIP_HIT_SLOP } from '@/theme';
 import type { MaterialCategory, MaterialCheck, MaterialCheckItem, MaterialDeliveryBatch, Phase, Project } from '@/types';
 
 const CATEGORIES: MaterialCategory[] = ['THO', 'SON', 'CUA', 'NOI_THAT'];
@@ -176,11 +178,12 @@ export default function MaterialCheckScreen() {
   const canDecideItem = (item: MaterialCheckItem) =>
     !!myRole && myRole !== item.submittedByRole && (myRole === 'OWNER' || myRole === 'MAIN_CONTRACTOR');
 
-  const { data: check, isLoading } = useQuery({
+  const { data: check, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['material-check', projectId],
     queryFn: () => api<MaterialCheck>(`/projects/${projectId}/material-check`),
     enabled: !!projectId,
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const { data: phases } = useQuery({
     queryKey: ['phases', projectId],
@@ -275,7 +278,7 @@ export default function MaterialCheckScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <View style={styles.notice}>
         <Text style={styles.noticeText}>
           Trước khi bắt đầu thi công, thầu cần chụp ảnh vật liệu tập kết theo từng loại, chỉ rõ dùng
@@ -284,7 +287,8 @@ export default function MaterialCheckScreen() {
         </Text>
       </View>
 
-      {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+      {isLoading && <LoadingView />}
+      {isError && <ErrorView error={error} onRetry={refetch} />}
 
       {items.length > 0 && (
         <View style={styles.summaryCard}>
@@ -317,7 +321,7 @@ export default function MaterialCheckScreen() {
           const count = items.filter((i) => i.category === c).length;
           const active = activeCategory === c;
           return (
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
               key={c}
               style={[styles.tab, active && styles.tabActive]}
               onPress={() => setActiveCategory(c)}
@@ -377,7 +381,7 @@ export default function MaterialCheckScreen() {
               // View ngoài giữ maxHeight + overflow hidden để clip (ScrollView tự đặt maxHeight vẫn tràn
               // đè "LỊCH SỬ TẬP KẾT" trên Android); ScrollView trong để cuộn.
               <View style={styles.stepPicker}>
-              <ScrollView nestedScrollEnabled>
+              <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets nestedScrollEnabled>
                 {allSteps.map((s) => {
                   const checked = item.steps.some((x) => x.id === s.id);
                   return (
@@ -427,7 +431,7 @@ export default function MaterialCheckScreen() {
           />
           <View style={styles.categoryPickRow}>
             {CATEGORIES.map((c) => (
-              <TouchableOpacity
+              <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                 key={c}
                 style={[styles.categoryChip, category === c && styles.categoryChipActive]}
                 onPress={() => setCategory(c)}
@@ -495,7 +499,7 @@ const styles = StyleSheet.create({
   summaryStatRow: { flexDirection: 'row', marginTop: 10, gap: 8 },
   summaryStat: { flex: 1, alignItems: 'center' },
   summaryStatValue: { fontSize: 20, fontWeight: '800' },
-  summaryStatLabel: { color: 'rgba(255,255,255,0.55)', fontSize: 10, fontWeight: '700', marginTop: 2 },
+  summaryStatLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 2 },
   summaryBarTrack: {
     height: 6,
     borderRadius: 3,

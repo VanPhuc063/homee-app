@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
-import { colors, roleLabel } from '@/theme';
+import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
+import { colors, roleLabel, CHIP_HIT_SLOP } from '@/theme';
 import type { Candidate, ProjectRole } from '@/types';
 
 const ROLE_FILTERS: ProjectRole[] = ['MAIN_CONTRACTOR', 'SUB_CONTRACTOR', 'SUPERVISOR'];
@@ -18,13 +19,14 @@ export default function Explore() {
     ...(search.trim() ? { search: search.trim() } : {}),
   }).toString();
 
-  const { data: candidates, isLoading } = useQuery({
+  const { data: candidates, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['directory-candidates', role, search.trim()],
     queryFn: () => api<Candidate[]>(`/directory/candidates${query ? `?${query}` : ''}`),
   });
+  const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   return (
-    <FlatList
+    <FlatList refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
       data={candidates ?? []}
@@ -48,14 +50,14 @@ export default function Explore() {
           />
 
           <View style={styles.chipRow}>
-            <TouchableOpacity
+            <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
               style={[styles.chip, !role && styles.chipActive]}
               onPress={() => setRole(null)}
             >
               <Text style={[styles.chipText, !role && styles.chipTextActive]}>Tất cả</Text>
             </TouchableOpacity>
             {ROLE_FILTERS.map((r) => (
-              <TouchableOpacity
+              <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
                 key={r}
                 style={[styles.chip, role === r && styles.chipActive]}
                 onPress={() => setRole(role === r ? null : r)}
@@ -67,11 +69,12 @@ export default function Explore() {
             ))}
           </View>
 
-          {isLoading && <Text style={styles.empty}>Đang tải…</Text>}
+          {isLoading && <LoadingView />}
+          {isError && <ErrorView error={error} onRetry={refetch} />}
         </View>
       }
       ListEmptyComponent={
-        !isLoading ? (
+        !isLoading && !isError ? (
           <Text style={styles.empty}>Chưa có ai phù hợp, thử đổi bộ lọc.</Text>
         ) : null
       }
