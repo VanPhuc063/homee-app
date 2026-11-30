@@ -1,6 +1,7 @@
-import { Body, Controller, ForbiddenException, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Patch, Post, UseGuards } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 import { ProjectRole } from '@prisma/client';
-import { IsArray, IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsEnum, IsOptional, IsString, Length, MinLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard, AuthUser, CurrentUser } from './auth.guard';
 
@@ -10,6 +11,14 @@ class PushTokenDto {
 
 class UpdateProfileDto {
   @IsString() @Length(1, 60) name: string;
+}
+
+class SetPasswordDto {
+  /// Bắt buộc khi tài khoản đã có mật khẩu (đổi mật khẩu). Bỏ trống khi đặt lần đầu (tài khoản OTP).
+  @IsOptional() @IsString() currentPassword?: string;
+  @IsString() @MinLength(6, { message: 'Mật khẩu mới tối thiểu 6 ký tự' }) newPassword: string;
+  /// Tuỳ chọn — chỉ dùng khi tài khoản chưa có email, để đăng nhập được bằng email + mật khẩu.
+  @IsOptional() @IsEmail({}, { message: 'Email không hợp lệ' }) email?: string;
 }
 
 class UpdateProfessionalProfileDto {
@@ -51,11 +60,45 @@ export class MeController {
           bio: true,
           serviceArea: true,
           telegramChatId: true,
+          passwordHash: true,
         },
       }),
       this.isEligibleForProfessionalProfile(user.sub),
     ]);
-    return { ...u, eligibleForProfessionalProfile: eligible };
+    const { passwordHash, ...rest } = u;
+    return { ...rest, hasPassword: !!passwordHash, eligibleForProfessionalProfile: eligible };
+  }
+
+  /**
+   * Đặt / đổi mật khẩu từ Hồ sơ. Tài khoản cũ đăng nhập bằng OTP chưa có mật khẩu → đặt lần đầu
+   * (đang có phiên OTP = đã chứng minh giữ SĐT), sau đó đăng nhập được bằng SĐT/email + mật khẩu.
+   * Đã có mật khẩu → phải nhập đúng mật khẩu hiện tại. Không đụng refreshTokenHash để không đăng
+   * xuất phiên đang dùng.
+   */
+  @Post('password')
+  async setPassword(@CurrentUser() user: AuthUser, @Body() dto: SetPasswordDto) {
+    const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.sub } });
+    if (u.passwordHash) {
+      if (!dto.currentPassword || !(await bcrypt.compare(dto.currentPassword, u.passwordHash))) {
+        throw new BadRequestException('Mật khẩu hiện tại không đúng');
+      }
+      if (await bcrypt.compare(dto.newPassword, u.passwordHash)) {
+        throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại');
+      }
+    }
+    let email: string | undefined;
+    if (dto.email && !u.email) {
+      email = dto.email.trim().toLowerCase();
+      const taken = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken && taken.id !== u.id) {
+        throw new BadRequestException('Email này đã thuộc 1 tài khoản khác — liên hệ quản trị viên để gộp tài khoản');
+      }
+    }
+    await this.prisma.user.update({
+      where: { id: u.id },
+      data: { passwordHash: await bcrypt.hash(dto.newPassword, 10), ...(email ? { email } : {}) },
+    });
+    return { ok: true, hasPassword: true, email: email ?? u.email };
   }
 
   /** Lưu Expo push token của thiết bị hiện tại — gọi lại sau mỗi lần đăng nhập. */

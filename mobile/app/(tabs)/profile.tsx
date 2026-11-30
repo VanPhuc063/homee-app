@@ -32,6 +32,8 @@ interface MeFull {
   // Chỉ true sau khi đã hoàn tất ≥1 dự án với vai trò khác chủ nhà — xem MeController (backend).
   eligibleForProfessionalProfile: boolean;
   telegramChatId: string | null;
+  /** false = tài khoản cũ đăng nhập bằng OTP, chưa đặt mật khẩu. */
+  hasPassword: boolean;
 }
 
 const OFFERED_ROLE_OPTIONS: ProjectRole[] = ['MAIN_CONTRACTOR', 'SUB_CONTRACTOR', 'SUPERVISOR'];
@@ -264,6 +266,24 @@ export default function Profile() {
           <Text style={styles.subscriptionTitle}>Gói & Thanh toán</Text>
           <Text style={styles.driveHint}>Xem gói đang dùng, nâng cấp AI Premium</Text>
         </View>
+        <Feather name="chevron-right" size={18} color={colors.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.subscriptionRow, { marginTop: 8 }]}
+        onPress={() => router.push('/account/password')}
+        accessibilityRole="button"
+      >
+        <Feather name={meFull?.hasPassword === false ? 'key' : 'lock'} size={18} color={colors.primary} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.subscriptionTitle}>Mật khẩu đăng nhập</Text>
+          <Text style={styles.driveHint}>
+            {meFull?.hasPassword === false
+              ? 'Đặt mật khẩu để đăng nhập bằng SĐT/email, không cần mã OTP'
+              : 'Đổi mật khẩu'}
+          </Text>
+        </View>
+        {meFull?.hasPassword === false && <Text style={styles.needBadge}>Chưa đặt</Text>}
         <Feather name="chevron-right" size={18} color={colors.textMuted} />
       </TouchableOpacity>
 
@@ -528,6 +548,16 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  needBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
   container: { flex: 1, backgroundColor: colors.bg },
   card: {
     backgroundColor: colors.card,

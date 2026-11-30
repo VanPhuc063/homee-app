@@ -21,6 +21,9 @@ export const colors = {
 
 export const radius = { sm: 8, md: 12, lg: 16 };
 
+/// Khoảng đệm thêm giữa thanh trạng thái và tiêu đề header (Tabs) — tiêu đề sát thanh trạng thái bị mờ trên iOS.
+export const HEADER_EXTRA_TOP = 10;
+
 /// Nới vùng chạm cho link chữ / chip nhỏ để đạt ~44pt (HIG) mà không đổi giao diện.
 export const HIT_SLOP = { top: 12, bottom: 12, left: 10, right: 10 };
 /// Chip lọc cao ~30pt — nới thêm theo chiều dọc cho đủ 44pt.

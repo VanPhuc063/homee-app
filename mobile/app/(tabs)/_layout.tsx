@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { Feather } from '@/components/Feather';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
 import { api } from '@/api/client';
 import { GlassTabBar } from '@/components/GlassTabBar';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/store/auth';
-import { colors } from '@/theme';
+import { colors, HEADER_EXTRA_TOP } from '@/theme';
 import type { Project } from '@/types';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   const user = useAuth((s) => s.user);
   // Tab "Đội của tôi" chỉ có ý nghĩa với ai đang/từng làm thầu chính ở ít nhất 1 dự án — ẩn đi với
   // user chỉ có nhu cầu làm chủ nhà để đỡ rối, thay vì hiện mặc định cho mọi người.
@@ -27,6 +29,9 @@ export default function TabsLayout() {
         headerTintColor: colors.primary,
         headerTitleStyle: { fontWeight: '600' },
         headerShadowVisible: false,
+        // Đẩy tiêu đề xuống + header dày hơn: sát thanh trạng thái thì vùng trên cùng bị mờ trên iOS.
+        headerStatusBarHeight: insets.top + HEADER_EXTRA_TOP,
+        headerStyle: { backgroundColor: colors.card },
         headerRight: () => <NotificationBell />,
         sceneStyle: { backgroundColor: colors.bg },
       }}

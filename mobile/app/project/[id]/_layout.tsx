@@ -1,10 +1,11 @@
 import { Feather } from '@/components/Feather';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs, useLocalSearchParams, useRouter } from 'expo-router';
 import { ProjectChat } from '@/chat/ProjectChat';
 import { GlassTabBar } from '@/components/GlassTabBar';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { usePendingUploads } from '@/offline/uploadQueue';
-import { colors } from '@/theme';
+import { colors, HEADER_EXTRA_TOP } from '@/theme';
 
 /**
  * Tab bar riêng cho 1 dự án. "index" (Dashboard) đứng đầu vì đó là route mà mọi nơi trong app
@@ -25,6 +26,7 @@ import { colors } from '@/theme';
  * đánh giá kỹ thuật) — xem SchedulingService.getDailyLog.
  */
 export default function ProjectTabsLayout() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const pending = usePendingUploads();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -40,6 +42,9 @@ export default function ProjectTabsLayout() {
         headerTintColor: colors.primary,
         headerTitleStyle: { fontWeight: '700' },
         headerShadowVisible: false,
+        // Đẩy tiêu đề xuống + header dày hơn: sát thanh trạng thái thì vùng trên cùng bị mờ trên iOS.
+        headerStatusBarHeight: insets.top + HEADER_EXTRA_TOP,
+        headerStyle: { backgroundColor: colors.card },
         headerLeft: () => (
           <TouchableOpacity
             onPress={() => router.back()}
