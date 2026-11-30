@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
-import { GLASS_TAB_BAR_GAP, GLASS_TAB_BAR_HEIGHT } from '@/components/GlassTabBar';
+import { glassTabBarTotalHeight } from '@/components/GlassTabBar';
 import { useAuth } from '@/store/auth';
 import { colors } from '@/theme';
 import type { Project, ProjectMessage } from '@/types';
@@ -77,8 +77,8 @@ export function ProjectChat({ projectId }: { projectId: string }) {
   return (
     <>
       <TouchableOpacity
-        // Nằm trên thanh tab kính (8 padding trên + viên kính + khoảng hở) thêm 14px.
-        style={[styles.bubble, { bottom: insets.bottom + 8 + GLASS_TAB_BAR_HEIGHT + GLASS_TAB_BAR_GAP + 14 }]}
+        // Nằm trên thanh tab kính thêm 14px.
+        style={[styles.bubble, { bottom: glassTabBarTotalHeight(insets.bottom) + 14 }]}
         onPress={() => setOpen(true)}
         activeOpacity={0.85}
         accessibilityLabel="Mở chat dự án"
