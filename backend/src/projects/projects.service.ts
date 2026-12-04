@@ -12,7 +12,7 @@ import { CrewService } from '../crew/crew.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
-import { STANDARD_TEMPLATE_NAME, templatePhaseAppliesToContract } from './contract-scope.util';
+import { resolveContractTemplate, templatePhaseAppliesToContract } from './contract-scope.util';
 import { phaseInScope } from './member-scope';
 import { projectWritable, trialStart } from '../billing/read-only.middleware';
 import { inviteEmailHtml, sendMail } from '../mail/mailer';
@@ -161,9 +161,21 @@ export class ProjectsService {
        * checklist trong wizard tạo dự án (mobile), khác với `addPhase` (thêm SAU khi dự án đã tồn
        * tại, dùng ở màn Kế hoạch thi công). Steps bên trong luôn `mandatory: false` (bước thương
        * lượng) như `applyAddStep`. */
-      customPhases?: { name: string; steps: { name: string }[] }[];
+      customPhases?: {
+        name: string;
+        plannedDurationDays?: number;
+        steps: { name: string; minPhotos?: number; requiresVideo?: boolean; mandatory?: boolean }[];
+      }[];
       /** Bước nhỏ tuỳ chỉnh thêm vào hạng mục chuẩn (mockup 06), theo mã hạng mục. */
-      extraSteps?: { phaseCode: string; name: string }[];
+      extraSteps?: {
+        phaseCode: string;
+        name: string;
+        minPhotos?: number;
+        requiresVideo?: boolean;
+        mandatory?: boolean;
+      }[];
+      /** Bước mẫu bị xoá ở màn Tùy chỉnh hạng mục — theo mã hạng mục + thứ tự bước trong mẫu. */
+      excludeSteps?: { phaseCode: string; order: number }[];
     },
   ) {
     const creatorRole = dto.creatorRole ?? 'OWNER';
@@ -186,40 +198,52 @@ export class ProjectsService {
       throw new BadRequestException('Tài khoản Google Drive không hợp lệ, hãy kết nối lại trong Hồ sơ');
     }
 
-    const template = dto.templateId
-      ? await this.prisma.processTemplate.findUnique({
-          where: { id: dto.templateId },
-          include: { phases: { include: { steps: true }, orderBy: { order: 'asc' } } },
-        })
-      : await this.prisma.processTemplate.findFirst({
-          where: { name: STANDARD_TEMPLATE_NAME },
-          include: { phases: { include: { steps: true }, orderBy: { order: 'asc' } } },
-        });
+    const contractType = dto.contractType ?? 'THO_VA_NHAN_CONG_HOAN_THIEN';
+    const include = { phases: { include: { steps: true }, orderBy: { order: 'asc' as const } } };
+    const resolved = dto.templateId
+      ? {
+          template: await this.prisma.processTemplate.findUnique({ where: { id: dto.templateId }, include }),
+          filterByScope: true,
+        }
+      : await resolveContractTemplate(this.prisma, contractType, include);
+    const template = resolved.template;
     if (!template) throw new NotFoundException('Chưa có template quy trình (chạy seed trước)');
 
-    const contractType = dto.contractType ?? 'THO_VA_NHAN_CONG_HOAN_THIEN';
-    // Nhà cải tạo/chung cư đã có sẵn kết cấu — không cần copy hạng mục kết cấu thô (móng, cột/dầm/
-    // sàn, mái...) vào kế hoạch, xem `templatePhaseAppliesToContract`.
+    // Nhà cải tạo/chung cư/hoàn thiện đã có sẵn kết cấu — không cần copy hạng mục kết cấu thô (móng,
+    // cột/dầm/sàn, mái...) vào kế hoạch, xem `templatePhaseAppliesToContract`. Bộ bước riêng do
+    // admin soạn cho hình thức hợp đồng thì dùng nguyên.
     const excludePhaseCodes = new Set(dto.excludePhaseCodes ?? []);
-    const applicablePhases = template.phases.filter(
-      (p) => templatePhaseAppliesToContract(p.scope, contractType) && !excludePhaseCodes.has(p.code),
-    );
+    const excludedSteps = new Set((dto.excludeSteps ?? []).map((x) => `${x.phaseCode}#${x.order}`));
+    const applicablePhases = template.phases
+      .filter(
+        (p) =>
+          (!resolved.filterByScope || templatePhaseAppliesToContract(p.scope, contractType)) &&
+          !excludePhaseCodes.has(p.code),
+      )
+      .map((p) => ({ ...p, steps: p.steps.filter((st) => !excludedSteps.has(`${p.code}#${st.order}`)) }))
+      // Hạng mục bị xoá hết bước mẫu mà không thêm bước nào thì bỏ luôn.
+      .filter((p) => p.steps.length > 0 || (dto.extraSteps ?? []).some((x) => x.phaseCode === p.code && x.name?.trim()));
 
     const validCustomPhases = (dto.customPhases ?? [])
-      .map((p) => ({ name: p.name?.trim(), steps: (p.steps ?? []).filter((s) => s.name?.trim()) }))
+      .map((p) => ({
+        name: p.name?.trim(),
+        plannedDurationDays: p.plannedDurationDays,
+        steps: (p.steps ?? []).filter((s) => s.name?.trim()),
+      }))
       .filter((p) => p.name && p.steps.length > 0);
     const customPhasesData = validCustomPhases.map((p, i) => ({
       code: `CUSTOM-${Date.now().toString(36).toUpperCase()}-${i}`,
-      order: applicablePhases.length + i + 1,
+      order: Math.max(0, ...applicablePhases.map((ap) => ap.order)) + i + 1,
       name: p.name!,
       status: 'LOCKED' as const,
+      ...(p.plannedDurationDays ? { plannedDurationDays: p.plannedDurationDays } : {}),
       steps: {
         create: p.steps.map((s, j) => ({
           order: j + 1,
           name: s.name.trim(),
-          mandatory: false,
-          minPhotos: 1,
-          requiresVideo: false,
+          mandatory: !!s.mandatory,
+          minPhotos: Math.max(1, Math.min(10, Math.round(Number(s.minPhotos) || 1))),
+          requiresVideo: !!s.requiresVideo,
           status: 'LOCKED' as const,
         })),
       },
@@ -253,8 +277,8 @@ export class ProjectsService {
               steps: {
                 create: p.steps
                   .sort((a, b) => a.order - b.order)
-                  .map((s) => ({
-                    order: s.order,
+                  .map((s, idx) => ({
+                    order: idx + 1,
                     name: s.name,
                     acceptance: s.acceptance,
                     mandatory: s.mandatory,
@@ -270,9 +294,9 @@ export class ProjectsService {
                         order: p.steps.length + j + 1,
                         name: x.name.trim(),
                         acceptance: null,
-                        mandatory: false,
-                        minPhotos: 1,
-                        requiresVideo: false,
+                        mandatory: !!x.mandatory,
+                        minPhotos: Math.max(1, Math.min(10, Math.round(Number(x.minPhotos) || 1))),
+                        requiresVideo: !!x.requiresVideo,
                         floorLabel: null,
                         status: 'LOCKED' as const,
                       })),
@@ -288,27 +312,39 @@ export class ProjectsService {
     // Nối chuỗi phụ thuộc CPM mặc định (tuần tự theo order) — nếu không, mọi bước sẽ neo vào hôm
     // nay lúc tính lịch (xem SchedulingService.getSchedule), vô nghĩa cho Dashboard/Nhật ký ngày.
     await this.scheduling.relinkSequentialSchedule(project.id);
-    return project;
+    // Giám đốc 2026-12: đã tuỳ chỉnh hạng mục lúc tạo thì coi như đã chốt kế hoạch — không bắt chủ
+    // nhà duyệt kế hoạch lần nữa. Mở luôn bước đầu tiên để vào thẳng báo cáo theo ngày.
+    await this.startConstruction(project.id, userId, 'Kế hoạch đã chốt khi tạo dự án, bắt đầu thi công');
+    return this.prisma.project.findUniqueOrThrow({
+      where: { id: project.id },
+      include: { phases: { include: { steps: true } } },
+    });
   }
 
   /** Danh sách hạng mục của quy trình chuẩn theo hình thức hợp đồng — dùng cho checklist "Chọn
    * bước thi công áp dụng" lúc tạo dự án (mobile), trước khi dự án tồn tại nên không dùng
    * `requireMember` được. Không auth theo project vì chưa có project — chỉ cần đăng nhập. */
   async getTemplatePhases(contractType: ContractType) {
-    const template = await this.prisma.processTemplate.findFirst({
-      where: { name: STANDARD_TEMPLATE_NAME },
-      include: { phases: { orderBy: { order: 'asc' }, include: { steps: { select: { name: true, order: true, floorLabel: true }, orderBy: { order: 'asc' } } } } },
+    const { template, filterByScope } = await resolveContractTemplate(this.prisma, contractType, {
+      phases: { orderBy: { order: 'asc' }, include: { steps: { orderBy: { order: 'asc' } } } },
     });
     if (!template) return [];
-    // stepCount + repeatsPerFloor cho màn "Chọn bước thi công" (mockup 05: "4 bước nhỏ", "Lặp/tầng").
     return template.phases
-      .filter((p) => templatePhaseAppliesToContract(p.scope, contractType))
+      .filter((p) => !filterByScope || templatePhaseAppliesToContract(p.scope, contractType))
       .map((p) => ({
         code: p.code,
         name: p.name,
         order: p.order,
+        defaultDurationDays: p.defaultDurationDays,
         stepCount: p.steps.length,
         stepNames: p.steps.map((s) => s.name),
+        steps: p.steps.map((s) => ({
+          order: s.order,
+          name: s.name,
+          mandatory: s.mandatory,
+          minPhotos: s.minPhotos,
+          requiresVideo: s.requiresVideo,
+        })),
         repeatsPerFloor: p.steps.some((s) => !!s.floorLabel),
       }));
   }
@@ -959,6 +995,12 @@ export class ProjectsService {
     await this.requireMember(projectId, actorId, ['OWNER']);
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project) throw new NotFoundException();
+    if (project.status !== 'PLANNING') throw new BadRequestException('Kế hoạch đã được duyệt');
+    return this.startConstruction(projectId, actorId, 'Chủ nhà đã duyệt kế hoạch, bắt đầu thi công');
+  }
+
+  /** PLANNING → ACTIVE: mở hạng mục + bước đầu tiên, chốt mốc khởi công và baseline lịch. */
+  private async startConstruction(projectId: string, actorId: string, message: string) {
 
     // Vật tư tập kết KHÔNG chặn duyệt kế hoạch — thầu khai báo vật tư trong từng bước sau khi đã duyệt.
     const phases = await this.prisma.phase.findMany({
@@ -988,9 +1030,7 @@ export class ProjectsService {
     // Chụp baseline CPM ngay lúc duyệt kế hoạch — mốc "kế hoạch gốc" cố định để so sánh với thực tế
     // sau này (xem SchedulingService.captureBaseline), phải chạy sau khi anchor đã chốt ở trên.
     await this.scheduling.captureBaseline(projectId, constructionStartDate);
-    await this.activity.log(projectId, 'PLAN_APPROVED', 'Chủ nhà đã duyệt kế hoạch, bắt đầu thi công', {
-      actorId,
-    });
+    await this.activity.log(projectId, 'PLAN_APPROVED', message, { actorId });
     await this.notifications.notifyProject(projectId, {
       title: 'Kế hoạch đã được duyệt',
       body: 'Dự án bắt đầu thi công, bước đầu tiên đã mở.',

@@ -102,7 +102,9 @@ export function planByProductId(productId: string): { plan: SubscriptionPlan; de
 export const ADMIN_GRANT_TX_PREFIX = 'admin-grant-';
 export const ADMIN_TRIAL_TX_PREFIX = 'admin-trial-';
 export const DEFAULT_TRIAL_DAYS = 14;
+/// Gói dùng thử khách tự đổi bằng mã khuyến mãi (PromoCode TRIAL).
+export const PROMO_TRIAL_TX_PREFIX = 'promo-trial-';
 
 export function isTrialSubscription(transactionId: string): boolean {
-  return transactionId.startsWith(ADMIN_TRIAL_TX_PREFIX);
+  return transactionId.startsWith(ADMIN_TRIAL_TX_PREFIX) || transactionId.startsWith(PROMO_TRIAL_TX_PREFIX);
 }

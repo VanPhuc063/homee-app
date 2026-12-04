@@ -74,6 +74,7 @@ export type TeamType =
 export type ContractType =
   | 'THO_VA_NHAN_CONG_HOAN_THIEN'
   | 'TRON_GOI_A_Z'
+  | 'HOAN_THIEN'
   | 'CAI_TAO'
   | 'CHUNG_CU'
   | 'NHAN_CONG';
@@ -450,12 +451,22 @@ export interface AvailablePhase {
 
 /** Hạng mục của quy trình chuẩn theo hình thức hợp đồng — dùng cho checklist "Chọn bước thi công
  * áp dụng" lúc tạo dự án, xem ProjectsService.getTemplatePhases (backend). */
+export interface TemplateStepInfo {
+  order: number;
+  name: string;
+  mandatory: boolean;
+  minPhotos: number;
+  requiresVideo: boolean;
+}
+
 export interface TemplatePhase {
   code: string;
   name: string;
   order: number;
+  defaultDurationDays: number;
   stepCount: number;
   stepNames: string[];
+  steps: TemplateStepInfo[];
   repeatsPerFloor: boolean;
 }
 

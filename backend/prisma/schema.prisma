@@ -48,6 +48,8 @@ enum ProjectStatus {
 enum ContractType {
   THO_VA_NHAN_CONG_HOAN_THIEN
   TRON_GOI_A_Z
+  /// Chỉ thi công phần hoàn thiện (kết cấu đã xong) — thêm theo yêu cầu giám đốc 2026-12.
+  HOAN_THIEN
   CAI_TAO
   CHUNG_CU
   NHAN_CONG
@@ -231,6 +233,8 @@ model User {
   commissionsSourced    Commission[]           @relation("CommissionSource")
   withdrawals           Withdrawal[]
   workforceReportsSent  WorkforceReport[]      @relation("workforceReportSender")
+  paymentOrders         PaymentOrder[]
+  promoRedemptions      PromoRedemption[]
 }
 
 /// Đội thợ/thầu phụ quen thuộc của 1 user (thường là thầu chính) — độc lập với dự án cụ thể, tái
@@ -518,7 +522,8 @@ model Step {
   materialItems       MaterialCheckItem[] @relation("MaterialItemSteps")
   materialLogs        MaterialLog[]       @relation("MaterialLogSteps")
 
-  aiReview            StepAiReview?
+  aiReview StepAiReview?
+
   @@index([phaseId, order])
   @@index([predecessorStepId])
 }
@@ -663,17 +668,17 @@ model Supplier {
 
 /// Sản phẩm chung (catalog) — không gắn giá/nhà cung cấp cụ thể, giá nằm ở ProductOffer.
 model Product {
-  id        String         @id @default(uuid())
-  name      String
-  category  String
-  unit      String?
-  imageUrl  String?
+  id            String         @id @default(uuid())
+  name          String
+  category      String
+  unit          String?
+  imageUrl      String?
   /// Shop vật dụng dạng blog (mockup 25): mô tả ngắn, emoji minh hoạ, giá gốc để gạch ngang.
   description   String?
   emoji         String?
-  originalPrice Decimal?      @db.Decimal(15, 0)
-  createdAt DateTime       @default(now())
-  offers    ProductOffer[]
+  originalPrice Decimal?       @db.Decimal(15, 0)
+  createdAt     DateTime       @default(now())
+  offers        ProductOffer[]
 
   @@index([category])
 }
@@ -881,6 +886,10 @@ enum SubscriptionPlan {
 enum SubscriptionStore {
   APPLE
   GOOGLE
+  /// Chuyển khoản ngân hàng (QR VietQR) — admin xác nhận tay hoặc webhook SePay/Casso.
+  BANK
+  /// Khách tự đổi mã khuyến mãi dùng thử (PromoCode loại TRIAL).
+  PROMO
 }
 
 enum SubscriptionStatus {
@@ -947,16 +956,16 @@ enum WithdrawalStatus {
 /// Yêu cầu rút tiền của founder/sale — chỉ ghi nhận yêu cầu, xử lý chuyển khoản thủ công ngoài hệ
 /// thống (không tích hợp cổng chi tiền tự động trong scaffold này).
 model Withdrawal {
-  id          String           @id @default(uuid())
-  userId      String
-  amount      Decimal          @db.Decimal(15, 0)
-  bankName    String
-  bankAccount String
+  id            String           @id @default(uuid())
+  userId        String
+  amount        Decimal          @db.Decimal(15, 0)
+  bankName      String
+  bankAccount   String
   /// Chủ tài khoản (mockup 33) — nullable cho các yêu cầu cũ.
   accountHolder String?
-  status      WithdrawalStatus @default(PENDING)
-  createdAt   DateTime         @default(now())
-  user        User             @relation(fields: [userId], references: [id])
+  status        WithdrawalStatus @default(PENDING)
+  createdAt     DateTime         @default(now())
+  user          User             @relation(fields: [userId], references: [id])
 }
 
 /// Nhật ký thi công — feed sự kiện theo thời gian cho mỗi công trình. Phần lớn record được hệ
@@ -1029,25 +1038,28 @@ model ActivityLog {
 }
 
 model Tip {
-  id        String   @id @default(uuid())
-  phaseCode String?
-  title     String
-  body      String
-  linkUrl   String?
+  id          String   @id @default(uuid())
+  phaseCode   String?
+  title       String
+  body        String
+  linkUrl     String?
   /// Bộ lọc Thông tin (mockup 24): "Phần thô" | "Hoàn thiện" | "Mẹo hay".
   category    String?
   emoji       String?
   readMinutes Int?
-  createdAt DateTime @default(now())
+  createdAt   DateTime @default(now())
 
   @@index([phaseCode])
 }
 
 model ProcessTemplate {
-  id      String          @id @default(uuid())
-  name    String
-  version String
-  phases  TemplatePhase[]
+  id           String          @id @default(uuid())
+  name         String
+  version      String
+  /// Bộ bước riêng cho 1 hình thức hợp đồng — admin tạo (sao chép từ quy trình chuẩn) và chỉnh ở
+  /// trang quản trị. null = quy trình chuẩn dùng chung (seed ghi đè theo tên, không sửa tay được).
+  contractType ContractType?   @unique
+  phases       TemplatePhase[]
 }
 
 model TemplatePhase {
@@ -1186,15 +1198,135 @@ enum AdPlacement {
 /// Quảng cáo của nhà quảng cáo bên ngoài — admin đăng ở /admin, chỉ hiện trong [startsAt, endsAt]
 /// và khi `active`. Ảnh lưu trên R2.
 model Ad {
-  id         String      @id @default(uuid())
-  title      String
-  imageUrl   String
-  linkUrl    String?
-  placement  AdPlacement
-  startsAt   DateTime
-  endsAt     DateTime
-  active     Boolean     @default(true)
-  createdAt  DateTime    @default(now())
+  id        String      @id @default(uuid())
+  title     String
+  imageUrl  String
+  linkUrl   String?
+  placement AdPlacement
+  startsAt  DateTime
+  endsAt    DateTime
+  active    Boolean     @default(true)
+  createdAt DateTime    @default(now())
 
   @@index([placement, startsAt, endsAt])
+}
+
+/// Cấu hình nhận tiền chuyển khoản (1 dòng duy nhất, id = "default") — admin sửa ở trang quản trị.
+model PaymentSetting {
+  id            String   @id @default("default")
+  enabled       Boolean  @default(false)
+  /// Mã BIN ngân hàng theo NAPAS (VD 970436 = Vietcombank) — dùng tạo QR VietQR.
+  bankBin       String?
+  bankName      String?
+  accountNumber String?
+  /// Tên chủ tài khoản, IN HOA không dấu như trên app ngân hàng.
+  accountName   String?
+  /// Tiền tố nội dung chuyển khoản — mỗi đơn có mã riêng = tiền tố + số (VD NKAC482193) để đối soát.
+  contentPrefix String   @default("NKAC")
+  /// Ghi chú hiện dưới mã QR (VD "Sau khi chuyển, gói được kích hoạt trong giờ hành chính").
+  note          String?
+  /// Nền tảng hiện thanh toán chuyển khoản: web / android / ios.
+  platforms     String[] @default(["web", "android", "ios"])
+  updatedAt     DateTime @updatedAt
+}
+
+enum PaymentOrderStatus {
+  /// Đã tạo đơn, khách đang xem mã QR.
+  PENDING
+  /// Khách bấm "Tôi đã chuyển khoản" — chờ admin/đối soát xác nhận.
+  CLAIMED
+  PAID
+  CANCELLED
+}
+
+/// Ai xác nhận đơn đã nhận tiền — MANUAL = admin bấm tay; SEPAY/CASSO = webhook đối soát tự động.
+enum PaymentProvider {
+  MANUAL
+  SEPAY
+  CASSO
+}
+
+model PaymentOrder {
+  id             String             @id @default(uuid())
+  /// Nội dung chuyển khoản khách phải ghi — unique để đối soát (VD NKAC482193).
+  code           String             @unique
+  userId         String
+  plan           SubscriptionPlan
+  amountVnd      Int
+  status         PaymentOrderStatus @default(PENDING)
+  /// Ảnh chụp tài khoản nhận lúc tạo đơn — admin đổi tài khoản sau đó không làm sai đơn cũ.
+  bankBin        String
+  bankName       String?
+  accountNumber  String
+  accountName    String?
+  claimedAt      DateTime?
+  paidAt         DateTime?
+  provider       PaymentProvider?
+  /// Mã giao dịch phía ngân hàng/SePay/Casso, hoặc id admin xác nhận.
+  providerRef    String?
+  subscriptionId String?            @unique
+  /// Mã giảm giá áp lúc tạo đơn: amountVnd = listPriceVnd - discountVnd.
+  promoCodeId    String?
+  listPriceVnd   Int?
+  discountVnd    Int                @default(0)
+  createdAt      DateTime           @default(now())
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promoCode      PromoCode?         @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// Giá bán do admin chỉnh, đè lên giá mặc định trong plan-catalog.ts. Không có dòng = giá mặc định.
+/// Chỉ áp cho bảng giá hiển thị + thanh toán chuyển khoản; giá App Store/Google Play chỉnh trên store.
+model PlanPrice {
+  plan      SubscriptionPlan @id
+  priceVnd  Int
+  updatedAt DateTime         @updatedAt
+}
+
+enum PromoType {
+  /// Giảm % giá trị đơn khi thanh toán chuyển khoản.
+  PERCENT
+  /// Đổi mã nhận gói dùng thử N ngày.
+  TRIAL
+}
+
+model PromoCode {
+  id          String             @id @default(uuid())
+  /// Mã khách nhập — IN HOA, không dấu.
+  code        String             @unique
+  type        PromoType
+  /// PERCENT: 1–100.
+  percentOff  Int?
+  /// PERCENT: gói được áp mã (rỗng = mọi gói).
+  plans       SubscriptionPlan[]
+  /// TRIAL: gói + số ngày dùng thử.
+  trialPlan   SubscriptionPlan?
+  trialDays   Int?
+  /// null = không giới hạn lượt. Mỗi khách chỉ dùng 1 lần / mã.
+  maxUses     Int?
+  usedCount   Int                @default(0)
+  startsAt    DateTime?
+  expiresAt   DateTime?
+  active      Boolean            @default(true)
+  note        String?
+  createdAt   DateTime           @default(now())
+  redemptions PromoRedemption[]
+  orders      PaymentOrder[]
+}
+
+/// 1 lượt dùng mã đã thành công (đơn chuyển khoản đã lên gói, hoặc đã nhận gói dùng thử).
+model PromoRedemption {
+  id             String    @id @default(uuid())
+  promoId        String
+  userId         String
+  subscriptionId String?
+  paymentOrderId String?   @unique
+  discountVnd    Int       @default(0)
+  createdAt      DateTime  @default(now())
+  promo          PromoCode @relation(fields: [promoId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([promoId, userId])
 }

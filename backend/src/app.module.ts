@@ -30,6 +30,8 @@ import { SubscriptionModule } from './subscription/subscription.module';
 import { AffiliateModule } from './affiliate/affiliate.module';
 import { ReadOnlyMiddleware } from './billing/read-only.middleware';
 import { AdminModule } from './admin/admin.module';
+import { BankTransferModule } from './bank-transfer/bank-transfer.module';
+import { PromoModule } from './promo/promo.module';
 
 @Module({
   imports: [
@@ -63,6 +65,8 @@ import { AdminModule } from './admin/admin.module';
     SubscriptionModule,
     AffiliateModule,
     AdminModule,
+    BankTransferModule,
+    PromoModule,
   ],
 })
 export class AppModule implements NestModule {

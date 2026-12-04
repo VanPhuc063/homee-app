@@ -33,6 +33,7 @@ export function resolveNotificationRoute(n: Notification): string | null {
       return projectId ? `/payments/${projectId}` : null;
 
     case 'SUBSCRIPTION_TRIAL':
+    case 'SUBSCRIPTION_ACTIVATED':
       return '/subscription';
 
     case 'PLAN_APPROVED':

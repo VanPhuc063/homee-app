@@ -1,6 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@/components/Feather';
+import { useBankTransferConfig } from '@/subscription/bankTransfer';
 import { useSubscriptionPurchase } from '@/subscription/useSubscriptionPurchase';
 import { colors } from '@/theme';
 
@@ -14,19 +16,23 @@ const FEATURES = [
   'Áp dụng cho tất cả dự án',
 ];
 
-/** Mockup 28 — AI Premium 700.000đ trả 1 lần (IAP one-time `AI_PREMIUM`). */
+/** Mockup 28 — AI Premium trả 1 lần (giá theo admin) (IAP one-time `AI_PREMIUM`). */
 export default function AiPremium() {
   const qc = useQueryClient();
   const { plans, status, buy, verifying, connected } = useSubscriptionPurchase();
   const def = plans?.AI_PREMIUM;
   const owned = !!status?.aiPremium;
+  const router = useRouter();
+  const { data: bank } = useBankTransferConfig();
+  const byBank = !!bank?.enabled;
+  const price = def ? def.priceVnd.toLocaleString('vi-VN') + 'đ' : '';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.iconWrap}>
         <Feather name="zap" size={34} color={colors.ai} />
       </View>
-      <Text style={styles.price}>700.000đ</Text>
+      <Text style={styles.price}>{price}</Text>
       <Text style={styles.sub}>Trả 1 lần — Dùng vĩnh viễn</Text>
 
       <View style={styles.card}>
@@ -48,14 +54,15 @@ export default function AiPremium() {
           disabled={!def || verifying}
           onPress={async () => {
             if (!def) return;
+            if (byBank) return router.push('/subscription/checkout?plan=AI_PREMIUM');
             await buy(def);
             qc.invalidateQueries({ queryKey: ['ai-status'] });
           }}
         >
-          {verifying ? <ActivityIndicator color="#fff" /> : <Text style={styles.buyText}>✨ Mở khoá AI — 700.000đ</Text>}
+          {verifying ? <ActivityIndicator color="#fff" /> : <Text style={styles.buyText}>✨ Mở khoá AI — {price}</Text>}
         </TouchableOpacity>
       )}
-      {!connected && !owned && <Text style={styles.hint}>Đang kết nối App Store/Google Play…</Text>}
+      {!connected && !owned && !byBank && <Text style={styles.hint}>Đang kết nối App Store/Google Play…</Text>}
     </ScrollView>
   );
 }

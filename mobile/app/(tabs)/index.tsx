@@ -5,7 +5,7 @@ import { api } from '@/api/client';
 import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { AdPopup, useAdsAllowed } from '@/ads/Ads';
 import { useAuth } from '@/store/auth';
-import { colors, roleLabel } from '@/theme';
+import { colors, projectStatusMeta, roleLabel } from '@/theme';
 import type { Project } from '@/types';
 
 export default function Projects() {
@@ -38,12 +38,20 @@ export default function Projects() {
         keyExtractor={(p) => p.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 90 }}
-        ListHeaderComponent={<Text style={styles.hello}>Xin chào, {user?.name}</Text>}
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            Chưa có công trình nào.{'\n'}Bấm nút bên dưới để tạo dự án đầu tiên, quy trình chuẩn sẽ
-            được tạo sẵn theo đúng hình thức hợp đồng bạn chọn.
-          </Text>
+        ListHeaderComponent={
+          <>
+            <Text style={styles.hello}>Xin chào, {user?.name}</Text>
+            {(data ?? []).length === 0 && (
+              <View style={styles.welcome}>
+                <Text style={styles.welcomeText}>
+                  Đây là bước quan trọng trong việc quyết định các bước thi công trong hợp đồng xây dựng của quý
+                  khách. Nên xem chi tiết hạng mục hợp đồng đã thống nhất với thầu để chọn các bước hợp lý.
+                  {'\n\n'}App đã soạn sẵn những bước chuẩn và chi tiết — quý khách có thể mời thầu tham gia để
+                  thêm hoặc bớt các hạng mục trong hợp đồng.
+                </Text>
+              </View>
+            )}
+          </>
         }
         renderItem={({ item }) => (
           <TouchableOpacity style={styles.card} onPress={() => router.push(`/project/${item.id}`)}>
@@ -55,7 +63,7 @@ export default function Projects() {
               </Text>
             </View>
             <Text style={[styles.badge, item.status === 'ACTIVE' && styles.badgeActive]}>
-              {item.status}
+              {projectStatusMeta[item.status]?.label ?? item.status}
             </Text>
           </TouchableOpacity>
         )}
@@ -73,7 +81,8 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   hello: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 8 },
-  empty: { textAlign: 'center', color: colors.textMuted, marginTop: 60, lineHeight: 22 },
+  welcome: { backgroundColor: colors.primary, borderRadius: 24, paddingVertical: 28, paddingHorizontal: 20, marginTop: 8 },
+  welcomeText: { color: '#fff', fontSize: 15, lineHeight: 23, textAlign: 'center' },
   card: {
     backgroundColor: colors.card,
     borderRadius: 16,

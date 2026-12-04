@@ -1,6 +1,9 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
+import { PromoCodeInput } from '@/subscription/PromoCodeInput';
 import { useSubscriptionPurchase } from '@/subscription/useSubscriptionPurchase';
 import { colors } from '@/theme';
 
@@ -11,7 +14,17 @@ function fmtDate(iso: string) {
 // Gói & Thanh toán: 2 bảng giá theo đối tượng (mockup 26/27) + AI Premium (mockup 28).
 export default function SubscriptionHub() {
   const router = useRouter();
-  const { status, plansLoading } = useSubscriptionPurchase();
+  const { status, plans, plansLoading } = useSubscriptionPurchase();
+  const qc = useQueryClient();
+  // Mã dùng thử: nhập là nhận gói ngay. Mã giảm % thì backend báo "nhập ở bước thanh toán".
+  const redeem = useMutation({
+    mutationFn: (code: string) =>
+      api<{ label: string; trialDays: number; expiresAt: string }>('/me/promo/redeem', { method: 'POST', body: { code } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['subscription-status'] });
+      qc.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
@@ -36,6 +49,21 @@ export default function SubscriptionHub() {
           </View>
         </View>
       )}
+
+      <View style={styles.promoCard}>
+        <Text style={styles.promoTitle}>Có mã khuyến mãi?</Text>
+        <PromoCodeInput
+          onSubmit={(c) => redeem.mutate(c)}
+          pending={redeem.isPending}
+          error={redeem.error?.message}
+          success={
+            redeem.data
+              ? `Đã kích hoạt dùng thử "${redeem.data.label}" ${redeem.data.trialDays} ngày, đến hết ${fmtDate(redeem.data.expiresAt)}.`
+              : null
+          }
+        />
+        <Text style={styles.promoHint}>Mã giảm giá % nhập ở bước thanh toán sau khi chọn gói.</Text>
+      </View>
 
       {plansLoading && <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />}
 
@@ -67,7 +95,7 @@ export default function SubscriptionHub() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.entryTitle}>AI Premium</Text>
-          <Text style={styles.entryHint}>{status?.aiPremium ? 'Đã mở khoá' : '700.000đ — Trả 1 lần, dùng vĩnh viễn'}</Text>
+          <Text style={styles.entryHint}>{status?.aiPremium ? 'Đã mở khoá' : `${plans ? plans.AI_PREMIUM.priceVnd.toLocaleString('vi-VN') + 'đ — ' : ''}Trả 1 lần, dùng vĩnh viễn`}</Text>
         </View>
         <Feather name="chevron-right" size={18} color={colors.textMuted} />
       </TouchableOpacity>
@@ -88,6 +116,16 @@ const styles = StyleSheet.create({
   },
   statusTitle: { color: '#fff', fontWeight: '800', fontSize: 15 },
   statusSub: { color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 2 },
+  promoCard: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+    marginBottom: 16,
+  },
+  promoTitle: { fontSize: 14, fontWeight: '700', color: colors.text, marginBottom: 10 },
+  promoHint: { fontSize: 11, color: colors.textMuted, marginTop: 8 },
   entry: {
     flexDirection: 'row',
     alignItems: 'center',

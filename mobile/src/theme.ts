@@ -142,9 +142,10 @@ export const materialCategoryLabel: Record<string, string> = {
 };
 
 export const contractTypeLabel: Record<string, string> = {
-  THO_VA_NHAN_CONG_HOAN_THIEN: 'Phần thô và nhân công hoàn thiện',
-  TRON_GOI_A_Z: 'Trọn gói từ A đến Z',
+  TRON_GOI_A_Z: 'Trọn gói',
+  THO_VA_NHAN_CONG_HOAN_THIEN: 'Phần thô + nhân công hoàn thiện thô',
+  HOAN_THIEN: 'Hoàn thiện',
+  NHAN_CONG: 'Khoán nhân công',
   CAI_TAO: 'Nhà cải tạo',
-  CHUNG_CU: 'Nhà chung cư',
-  NHAN_CONG: 'Gói nhân công (chủ nhà kiểm soát vật tư)',
+  CHUNG_CU: 'Căn hộ chung cư',
 };

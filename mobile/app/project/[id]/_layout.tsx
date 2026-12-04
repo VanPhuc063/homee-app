@@ -5,6 +5,7 @@ import { ProjectChat } from '@/chat/ProjectChat';
 import { GlassTabBar } from '@/components/GlassTabBar';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { usePendingUploads } from '@/offline/uploadQueue';
+import { TrialCostPopup } from '@/subscription/TrialCostPopup';
 import { colors, HEADER_EXTRA_TOP } from '@/theme';
 
 /**
@@ -104,6 +105,7 @@ export default function ProjectTabsLayout() {
       <Tabs.Screen name="diary" options={{ href: null, title: 'Hoạt động dự án' }} />
     </Tabs>
     {!!id && <ProjectChat projectId={id} />}
+    {!!id && <TrialCostPopup projectId={id} />}
     </View>
   );
 }

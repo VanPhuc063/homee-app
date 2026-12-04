@@ -14,13 +14,29 @@ function fmtVnd(n: number) {
 /// Tên + dòng phụ hiển thị đúng mockup 26/27 (theo mã gói, không đổi tên lưu ở backend).
 const COPY: Partial<Record<SubscriptionPlanId, { title: string; unit?: string; sub?: string }>> = {
   OWNER_MONTHLY: { title: 'Theo tháng', unit: '/tháng', sub: 'Linh hoạt, huỷ bất kỳ lúc nào' },
-  OWNER_6MONTH: { title: 'Gói 6 tháng', sub: 'Tiết kiệm 200.000đ — ~467K/tháng' },
-  OWNER_9MONTH: { title: 'Gói 9 tháng', sub: 'Tiết kiệm 500.000đ — ~444K/tháng' },
-  OWNER_12MONTH: { title: 'Gói 12 tháng', sub: 'Tiết kiệm 1.000.000đ — ~417K/tháng' },
+  OWNER_6MONTH: { title: 'Gói 6 tháng' },
+  OWNER_9MONTH: { title: 'Gói 9 tháng' },
+  OWNER_12MONTH: { title: 'Gói 12 tháng' },
   CONTRACTOR_MONTHLY: { title: 'Theo tháng', unit: '/tháng/1 dự án' },
-  CONTRACTOR_10PROJECTS: { title: 'Gói 10 dự án', sub: '300K/dự án — Dùng trong 12 tháng' },
-  CONTRACTOR_YEARLY: { title: 'Gói năm', unit: '/năm', sub: 'Không giới hạn dự án — ~833K/tháng' },
+  CONTRACTOR_10PROJECTS: { title: 'Gói 10 dự án' },
+  CONTRACTOR_YEARLY: { title: 'Gói năm', unit: '/năm' },
 };
+
+const k = (n: number) => `${Math.round(n / 1000).toLocaleString('vi-VN')}K`;
+
+/// Dòng "tiết kiệm/giá mỗi tháng" tính từ giá thật (admin đổi giá thì tự đúng theo).
+function subLine(planId: SubscriptionPlanId, plans: Record<SubscriptionPlanId, PlanDef>): string | undefined {
+  const ownerMonths: Partial<Record<SubscriptionPlanId, number>> = { OWNER_6MONTH: 6, OWNER_9MONTH: 9, OWNER_12MONTH: 12 };
+  const price = plans[planId].priceVnd;
+  const months = ownerMonths[planId];
+  if (months) {
+    const save = plans.OWNER_MONTHLY.priceVnd * months - price;
+    return `${save > 0 ? `Tiết kiệm ${fmtVnd(save)} — ` : ''}~${k(price / months)}/tháng`;
+  }
+  if (planId === 'CONTRACTOR_10PROJECTS') return `${k(price / 10)}/dự án — Dùng trong 12 tháng`;
+  if (planId === 'CONTRACTOR_YEARLY') return `Không giới hạn dự án — ~${k(price / 12)}/tháng`;
+  return COPY[planId]?.sub;
+}
 
 const FEATURES = {
   OWNER: '✓ 1 dự án — Xem báo cáo + comment — Sync Google Drive — Thông báo Telegram',
@@ -39,7 +55,7 @@ export function PlanList({
   audience: 'OWNER' | 'CONTRACTOR';
   status?: SubscriptionStatus;
   disabled: boolean;
-  onBuy: (def: PlanDef) => void;
+  onBuy: (def: PlanDef, planId: SubscriptionPlanId) => void;
 }) {
   const items = (Object.entries(plans) as [SubscriptionPlanId, PlanDef][]).filter(([, def]) => def.audience === audience);
 
@@ -54,7 +70,7 @@ export function PlanList({
             key={planId}
             style={[styles.card, highlighted && styles.cardHighlight]}
             disabled={disabled || isActive}
-            onPress={() => onBuy(def)}
+            onPress={() => onBuy(def, planId)}
             activeOpacity={0.8}
           >
             <View style={styles.titleRow}>
@@ -69,7 +85,9 @@ export function PlanList({
               {fmtVnd(def.priceVnd)}
               {!!copy.unit && <Text style={styles.unit}>{copy.unit}</Text>}
             </Text>
-            {!!copy.sub && <Text style={[styles.sub, planId === 'OWNER_MONTHLY' && styles.subPlain]}>{copy.sub}</Text>}
+            {!!subLine(planId, plans) && (
+              <Text style={[styles.sub, planId === 'OWNER_MONTHLY' && styles.subPlain]}>{subLine(planId, plans)}</Text>
+            )}
           </TouchableOpacity>
         );
       })}

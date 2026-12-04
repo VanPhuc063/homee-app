@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import { AuthGuard, AuthUser, CurrentUser } from '../auth/auth.guard';
-import { PLAN_CATALOG } from './plan-catalog';
+import { PricingService } from '../promo/pricing.service';
 import { SubscriptionService } from './subscription.service';
 
 class VerifyPurchaseDto {
@@ -14,18 +14,21 @@ class VerifyPurchaseDto {
 @UseGuards(AuthGuard)
 @Controller('me/subscription')
 export class SubscriptionController {
-  constructor(private subscription: SubscriptionService) {}
+  constructor(
+    private subscription: SubscriptionService,
+    private pricing: PricingService,
+  ) {}
 
   @Get()
   getStatus(@CurrentUser() user: AuthUser) {
     return this.subscription.getStatus(user.sub);
   }
 
-  // Bảng giá sống từ backend — mobile không hardcode tiền/tên gói, đổi giá chỉ cần sửa 1 chỗ
-  // (plan-catalog.ts) không cần build lại app.
+  // Bảng giá sống từ backend — mobile không hardcode tiền/tên gói; admin chỉnh giá trên trang quản
+  // trị (mặc định theo plan-catalog.ts), không cần build lại app.
   @Get('plans')
   getPlans() {
-    return PLAN_CATALOG;
+    return this.pricing.catalog();
   }
 
   @Post('verify')

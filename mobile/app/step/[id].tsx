@@ -17,7 +17,7 @@ import {
 import { launchCamera, launchImageLibrary } from '@/imagePicker';
 import { api, approveStepWithEquipmentPhoto, uploadEvidence } from '@/api/client';
 import { ErrorView, LoadingView } from '@/components/StateViews';
-import { AiLocked, useAiUnlocked } from '@/ai/AiLocked';
+import { useAiUnlocked } from '@/ai/AiLocked';
 import { AfterReportSheet, useAdsAllowed, useAfterReportSheet } from '@/ads/Ads';
 import { Feather } from '@/components/Feather';
 import { showDriveUploadError } from '@/googleDrive';
@@ -453,21 +453,8 @@ function StepAiPanel({
   });
 
   if (unlocked === undefined) return null;
-  if (!unlocked) {
-    return (
-      <AiLocked
-        icon="zap"
-        title="AI Kiểm tra bằng chứng"
-        description="AI sẽ kiểm tra ảnh có đúng chuẩn không: góc chụp đủ, nội dung đúng bước, phát hiện sai sót"
-        bullets={[
-          '🔍 Kiểm tra ảnh đúng bước thi công',
-          '📐 Đánh giá góc chụp: rộng + cận cảnh',
-          '⚠️ Phát hiện bất thường: nứt, lệch, thiếu',
-          '📋 Yêu cầu bổ sung bằng chứng quan trọng',
-        ]}
-      />
-    );
-  }
+  // Giám đốc 2026-12: bỏ thẻ quảng bá "Mở khoá AI — 700.000đ" ở chi tiết bước — chỉ hiện khi đã mở khoá.
+  if (!unlocked) return null;
 
   const r = review.data;
   if (!r) {

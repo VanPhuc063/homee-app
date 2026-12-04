@@ -125,6 +125,7 @@ function RootStack() {
       <Stack.Screen name="subscription/owner" options={{ title: 'Bảng giá Chủ nhà' }} />
       <Stack.Screen name="subscription/contractor" options={{ title: 'Bảng giá Nhà thầu' }} />
       <Stack.Screen name="subscription/ai" options={{ title: 'AI Premium' }} />
+      <Stack.Screen name="subscription/checkout" options={{ title: 'Thanh toán' }} />
       <Stack.Screen name="subscription/success" options={{ title: 'Thanh toán thành công', headerBackVisible: false }} />
       <Stack.Screen name="daily-log-phase/[phaseId]" options={{ title: 'Báo cáo hạng mục' }} />
       <Stack.Screen name="affiliate/index" options={{ title: 'Commission' }} />

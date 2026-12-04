@@ -11,9 +11,8 @@ import {
 } from 'react-native';
 import { api } from '@/api/client';
 import { ErrorView, LoadingView } from '@/components/StateViews';
-import { AiLocked, useAiUnlocked } from '@/ai/AiLocked';
+import { useAiUnlocked } from '@/ai/AiLocked';
 import { SummaryText } from '@/ai/SummaryText';
-import { AiPremiumPopup, useAdsAllowed } from '@/ads/Ads';
 import { Feather } from '@/components/Feather';
 import { useAuth } from '@/store/auth';
 import { colors, projectStatusMeta } from '@/theme';
@@ -55,7 +54,6 @@ export default function ProjectDashboard() {
   const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
 
   const aiUnlocked = useAiUnlocked(id);
-  const adsAllowed = useAdsAllowed(myRole);
   const { data: dailySummary } = useQuery({
     queryKey: ['ai-daily-summary', id],
     queryFn: () => api<AiDailySummary | null>(`/projects/${id}/ai/daily-summary`),
@@ -116,7 +114,6 @@ export default function ProjectDashboard() {
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
     >
-      <AiPremiumPopup enabled={adsAllowed && aiUnlocked === false} />
       <Text style={styles.projectLine} numberOfLines={1}>
         {dashboard.projectName}
         {project?.address ? ` — ${project.address}` : ''}
@@ -206,9 +203,6 @@ export default function ProjectDashboard() {
         );
       })}
 
-      {aiUnlocked === false && (
-        <AiLocked title="AI tổng kết 8 PM" description="Mỗi tối AI tổng kết công việc, vấn đề phát sinh, nhân lực, vật tư và dự báo tiến độ" footer="Trả 1 lần, dùng vĩnh viễn" />
-      )}
       {dailySummary && (
         <TouchableOpacity style={styles.aiCard} onPress={() => router.push(`/ai-alerts/${id}`)} activeOpacity={0.8}>
           <Text style={styles.aiTitle}>✨ Tổng kết hôm nay</Text>

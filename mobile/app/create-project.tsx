@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigation, useRouter } from 'expo-router';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,6 +8,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -16,61 +17,61 @@ import {
 import { api } from '@/api/client';
 import { DateField } from '@/components/DateField';
 import { Feather } from '@/components/Feather';
-import { InviteMembers, useInvitedSummary } from '@/members/InviteMembers';
 import { connectDriveFlow, listDriveAccounts, showDriveUploadError } from '@/googleDrive';
 import { useAuth } from '@/store/auth';
-import { colors } from '@/theme';
-import type { ContractType, Project, TemplatePhase } from '@/types';
+import { useProjectDraft, type ExtraStep } from '@/store/projectDraft';
+import { colors, HIT_SLOP } from '@/theme';
+import type { ContractType, Project, ProjectRole, TemplatePhase } from '@/types';
 
 /**
- * Wizard tạo dự án theo mockup 04 → 08: Thông tin dự án → Chọn bước thi công → Tùy chỉnh hạng
- * mục → Mời thành viên → Xác nhận. Dự án được tạo ở bước "Mời thành viên" (cần projectId để gửi
- * lời mời), nút "Bắt đầu dự án" ở bước cuối chỉ mở dự án.
+ * Wizard tạo dự án (giám đốc chốt 2026-12): Thông tin dự án → Tùy chỉnh hạng mục (kèm mời thầu &
+ * giám sát) → tạo dự án, kế hoạch tự chốt luôn và vào thẳng tab Báo cáo. Bỏ màn "Chọn bước thi công"
+ * (trùng với Tùy chỉnh) và bước duyệt kế hoạch lần 2. Dữ liệu đang điền giữ trong useProjectDraft.
  */
 
 const BUILDING_TYPES = ['Nhà phố', 'Biệt thự', 'Nhà cấp 4', 'Khác'];
 
-/// Mẫu chọn sẵn theo loại nhà (review 10.6 #11) — các bước thường KHÔNG áp dụng, bỏ chọn sẵn; người
-/// dùng vẫn tick lại được ở bước Chọn bước thi công.
+/// Hạng mục thường KHÔNG áp dụng theo loại nhà — bỏ sẵn, người dùng khôi phục được ở Tùy chỉnh.
 const SKIP_BY_BUILDING: Record<string, string[]> = {
-  'Nhà phố': ['B-29'], // ít đất làm cảnh quan
+  'Nhà phố': ['B-29'],
   'Biệt thự': [],
-  'Nhà cấp 4': ['B-04', 'B-08', 'B-29'], // 1 tầng: thường không ép cọc, không cầu thang
+  'Nhà cấp 4': ['B-04', 'B-08', 'B-29'],
   Khác: [],
 };
 
-// Loại hợp đồng quyết định ai thấy giá vật tư và các bước áp dụng (review 10.6 #4). Cải tạo/Chung cư
-// tự bỏ phần kết cấu thô (backend contract-scope.util).
 const CONTRACTS: { value: ContractType; label: string; hint: string }[] = [
   { value: 'TRON_GOI_A_Z', label: 'Trọn gói', hint: 'Thầu lo cả vật tư và nhân công' },
-  { value: 'THO_VA_NHAN_CONG_HOAN_THIEN', label: 'Thô + nhân công hoàn thiện', hint: 'Thầu lo phần thô, chủ nhà mua vật tư hoàn thiện' },
+  {
+    value: 'THO_VA_NHAN_CONG_HOAN_THIEN',
+    label: 'Phần thô + nhân công hoàn thiện thô',
+    hint: 'Thầu lo phần thô, chủ nhà mua vật tư hoàn thiện',
+  },
+  { value: 'HOAN_THIEN', label: 'Hoàn thiện', hint: 'Kết cấu đã xong — chỉ thi công phần hoàn thiện' },
   { value: 'NHAN_CONG', label: 'Khoán nhân công', hint: 'Chủ nhà tự mua vật tư — chủ nhà thấy giá vật tư' },
-  { value: 'CAI_TAO', label: 'Nhà cải tạo', hint: 'Sửa/hoàn thiện lại nhà có sẵn — có tháo dỡ, bỏ phần móng/kết cấu' },
+  { value: 'CAI_TAO', label: 'Nhà cải tạo', hint: 'Sửa/hoàn thiện lại nhà có sẵn — có tháo dỡ' },
   { value: 'CHUNG_CU', label: 'Căn hộ chung cư', hint: 'Chỉ hoàn thiện nội thất, kết cấu toà nhà có sẵn' },
 ];
-const STEPS = ['info', 'steps', 'custom', 'invite', 'confirm'] as const;
-type Step = (typeof STEPS)[number];
-const TITLES: Record<Step, string> = {
-  info: 'Tạo dự án',
-  steps: 'Chọn bước thi công',
-  custom: 'Tùy chỉnh hạng mục',
-  invite: 'Mời thành viên',
-  confirm: 'Xác nhận dự án',
+
+type Step = 'info' | 'custom';
+const TITLES: Record<Step, string> = { info: 'Tạo dự án', custom: 'Tùy chỉnh hạng mục' };
+
+const INVITE_ROLES: Record<'OWNER' | 'MAIN_CONTRACTOR', { role: ProjectRole; label: string }[]> = {
+  OWNER: [
+    { role: 'MAIN_CONTRACTOR', label: 'Nhà thầu' },
+    { role: 'SUPERVISOR', label: 'Giám sát' },
+  ],
+  MAIN_CONTRACTOR: [
+    { role: 'OWNER', label: 'Chủ nhà' },
+    { role: 'SUPERVISOR', label: 'Giám sát' },
+  ],
 };
 
-const STAGES = [
-  { max: 4, label: 'Giai đoạn 0: Chuẩn bị & Mặt bằng' },
-  { max: 12, label: 'Giai đoạn 1: Phần thô (B-05 → B-12)' },
-  { max: 29, label: 'Giai đoạn 2: Hoàn thiện (B-13 → B-29)' },
-  { max: Infinity, label: 'Giai đoạn 3: Bàn giao (B-30 → B-31)' },
-];
-const stageOf = (order: number) => STAGES.find((s) => order <= s.max)!.label;
-
-function addMonthsVn(iso: string, months: number) {
-  const d = new Date(iso);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd');
 
 export default function CreateProject() {
   const router = useRouter();
@@ -78,99 +79,106 @@ export default function CreateProject() {
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>('info');
   const user = useAuth((s) => s.user);
+  const d = useProjectDraft();
+  const setD = d.set;
   const { data: myProjects } = useQuery({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
-  // Vai trò lúc đăng ký; tài khoản cũ thì suy ra: đang là thầu chính ở dự án nào đó → Nhà thầu.
-  const creatorRole =
+  const creatorRole: 'OWNER' | 'MAIN_CONTRACTOR' =
     user?.signupRole ??
     ((myProjects ?? []).some((p) => p.members.some((m) => m.userId === user?.id && m.role === 'MAIN_CONTRACTOR'))
       ? 'MAIN_CONTRACTOR'
       : 'OWNER');
 
-  const [name, setName] = useState('');
-  const [address, setAddress] = useState('');
-  const [floors, setFloors] = useState('');
-  const [buildingType, setBuildingType] = useState('Nhà phố');
-  const [contract, setContract] = useState<ContractType>('THO_VA_NHAN_CONG_HOAN_THIEN');
-  const [startDate, setStartDate] = useState<Date | null>(null);
-  const [endDate, setEndDate] = useState<Date | null>(null);
-
-  const [excluded, setExcluded] = useState<string[]>([]);
-  const [extraSteps, setExtraSteps] = useState<{ phaseCode: string; name: string }[]>([]);
-  const [customPhases, setCustomPhases] = useState<{ name: string; steps: string[] }[]>([]);
-  const [editingPhase, setEditingPhase] = useState<string | null>(null);
-  const [newStepName, setNewStepName] = useState('');
-  const [addonName, setAddonName] = useState('');
-  const [addonSteps, setAddonSteps] = useState('');
-  const [showAddon, setShowAddon] = useState(false);
-
-  const [project, setProject] = useState<Project | null>(null);
-
   const [driveAccountId, setDriveAccountId] = useState<string | null>(null);
   const [connectingDrive, setConnectingDrive] = useState(false);
 
+  const scrollRef = useRef<ScrollView>(null);
   useLayoutEffect(() => {
     navigation.setOptions({ title: TITLES[step] });
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [navigation, step]);
 
-  const { data: templatePhases } = useQuery({
-    queryKey: ['template-phases', contract],
-    queryFn: () => api<TemplatePhase[]>(`/templates/default/phases?contractType=${contract}`),
+  const { data: templatePhases, isLoading: loadingTemplate } = useQuery({
+    queryKey: ['template-phases', d.contract],
+    queryFn: () => api<TemplatePhase[]>(`/templates/default/phases?contractType=${d.contract}`),
   });
   const { data: driveAccounts, refetch: refetchDrive } = useQuery({
     queryKey: ['drive-accounts'],
     queryFn: listDriveAccounts,
   });
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn: () => api<{ telegramChatId: string | null }>('/me'),
-  });
 
-  // Chỉ giữ ID còn trong danh sách — ID cũ (sau khi kết nối lại Drive) bị backend từ chối.
   useEffect(() => {
     if (!driveAccounts) return;
     if (!driveAccounts.some((a) => a.id === driveAccountId)) setDriveAccountId(driveAccounts[0]?.id ?? null);
   }, [driveAccounts, driveAccountId]);
 
-  // Đổi hợp đồng/loại nhà thì chọn lại theo mẫu (chỉ bỏ những mã có trong danh sách hiện tại).
-  // Mẫu áp 1 lần mỗi khi đổi loại nhà/hợp đồng; refetch danh sách bước không ghi đè chỉnh tay.
-  const appliedTemplate = useRef('');
+  // Đổi hợp đồng/loại nhà thì áp lại mẫu bỏ chọn sẵn; quay lại cùng tổ hợp thì giữ chỉnh tay.
   useEffect(() => {
     if (!templatePhases) return;
-    const key = `${contract}|${buildingType}`;
-    if (appliedTemplate.current === key) return;
-    appliedTemplate.current = key;
+    const key = `${d.contract}|${d.buildingType}`;
+    if (d.appliedTemplate === key) return;
     const codes = new Set(templatePhases.map((p) => p.code));
-    setExcluded((SKIP_BY_BUILDING[buildingType] ?? []).filter((c) => codes.has(c)));
-  }, [contract, buildingType, templatePhases]);
+    setD({
+      appliedTemplate: key,
+      excluded: (SKIP_BY_BUILDING[d.buildingType] ?? []).filter((c) => codes.has(c)),
+      excludedSteps: [],
+      extraSteps: [],
+    });
+  }, [d.contract, d.buildingType, d.appliedTemplate, templatePhases, setD]);
 
-  const phases = (templatePhases ?? []).slice().sort((a, b) => a.order - b.order);
-  const selected = phases.filter((p) => !excluded.includes(p.code));
+  const phases = useMemo(() => (templatePhases ?? []).slice().sort((a, b) => a.order - b.order), [templatePhases]);
+
+  const startDate = d.startDate ? new Date(d.startDate) : null;
+  const endDate = d.endDate ? new Date(d.endDate) : null;
 
   const createProject = useMutation({
-    mutationFn: () =>
-      api<Project>('/projects', {
+    mutationFn: async () => {
+      const project = await api<Project>('/projects', {
         method: 'POST',
         body: {
-          name: name.trim(),
-          address: address.trim(),
-          floors: floors.trim(),
-          buildingType,
-          expectedStartDate: startDate?.toISOString(),
-          expectedEndDate: endDate?.toISOString(),
+          name: d.name.trim(),
+          address: d.address.trim(),
+          floors: d.floors.trim(),
+          buildingType: d.buildingType,
+          expectedStartDate: d.startDate ?? undefined,
+          expectedEndDate: d.endDate ?? undefined,
           driveAccountId,
           creatorRole,
-          contractType: contract,
-          excludePhaseCodes: excluded,
-          extraSteps,
-          customPhases: customPhases.map((p) => ({ name: p.name, steps: p.steps.map((s) => ({ name: s })) })),
+          contractType: d.contract,
+          excludePhaseCodes: d.excluded,
+          excludeSteps: d.excludedSteps.map((k) => {
+            const [phaseCode, order] = k.split('#');
+            return { phaseCode, order: Number(order) };
+          }),
+          extraSteps: d.extraSteps,
+          customPhases: d.customPhases,
         },
-      }),
-    onSuccess: (p) => {
-      setProject(p);
-      qc.invalidateQueries({ queryKey: ['projects'] });
-      setStep('invite');
+      });
+      const failed: string[] = [];
+      for (const inv of d.invitees) {
+        const isEmail = inv.contact.includes('@');
+        try {
+          await api(`/projects/${project.id}/members`, {
+            method: 'POST',
+            body: {
+              ...(isEmail ? { email: inv.contact } : { phone: inv.contact.replace(/\s/g, '') }),
+              ...(inv.name.trim() ? { name: inv.name.trim() } : {}),
+              role: inv.role,
+            },
+          });
+        } catch {
+          failed.push(inv.contact);
+        }
+      }
+      return { project, failed };
     },
-    // Tài khoản Drive chọn để tạo dự án là của chính người tạo — luôn kết nối lại được.
+    onSuccess: ({ project, failed }) => {
+      qc.invalidateQueries({ queryKey: ['projects'] });
+      useProjectDraft.getState().reset();
+      router.replace(`/project/${project.id}/reports`);
+      if (failed.length) {
+        Alert.alert('Chưa gửi được lời mời', `Không mời được: ${failed.join(', ')}. Bạn mời lại ở tab Thành viên.`);
+      }
+    },
     onError: (e) => showDriveUploadError((e as Error).message, true, () => refetchDrive()),
   });
 
@@ -189,88 +197,62 @@ export default function CreateProject() {
   };
 
   const next = () => {
-    if (step === 'info') {
-      if (!name.trim() || !address.trim() || !floors.trim()) {
-        Alert.alert('Thiếu thông tin', 'Cần nhập Tên dự án, Địa chỉ và Số tầng.');
-        return;
-      }
-      if (startDate && endDate && endDate < startDate) {
-        Alert.alert('Ngày không hợp lệ', 'Ngày hoàn thành phải sau ngày bắt đầu.');
-        return;
-      }
-      if (!driveAccountId) {
-        Alert.alert('Cần Google Drive', 'Kết nối Google Drive để lưu ảnh, video, báo cáo của dự án.');
-        return;
-      }
-      setStep('steps');
-    } else if (step === 'steps') setStep('custom');
-    else if (step === 'custom') {
-      if (project) setStep('invite');
-      else createProject.mutate();
-    } else if (step === 'invite') setStep('confirm');
-  };
-
-  const back = () => {
-    const i = STEPS.indexOf(step);
-    // Dự án đã tạo thì không quay lại sửa bước chọn/tuỳ chỉnh được nữa.
-    if (i === 0 || (project && step === 'invite')) router.back();
-    else setStep(STEPS[i - 1]);
-  };
-
-  const togglePhase = (code: string) =>
-    setExcluded((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
-
-  const saveAddon = () => {
-    const steps = addonSteps
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!addonName.trim() || steps.length === 0) {
-      Alert.alert('Thiếu thông tin', 'Cần tên hạng mục và ít nhất 1 bước nhỏ (mỗi dòng 1 bước).');
+    if (!d.name.trim() || !d.address.trim() || !d.floors.trim()) {
+      Alert.alert('Thiếu thông tin', 'Cần nhập Tên dự án, Địa chỉ và Số tầng.');
       return;
     }
-    setCustomPhases((prev) => [...prev, { name: addonName.trim(), steps }]);
-    setAddonName('');
-    setAddonSteps('');
-    setShowAddon(false);
+    if (startDate && endDate && endDate < startDate) {
+      Alert.alert('Ngày không hợp lệ', 'Ngày hoàn thành phải sau ngày bắt đầu.');
+      return;
+    }
+    if (!driveAccountId) {
+      Alert.alert('Cần Google Drive', 'Kết nối Google Drive để lưu ảnh, video, báo cáo của dự án.');
+      return;
+    }
+    setStep('custom');
   };
 
-  const invitedSummary = useInvitedSummary(project?.id);
-
-  // Dùng thử 2 tháng tính từ ngày tạo dự án (Dashboard đếm ngược cùng mốc này).
-  const trialStart = project?.createdAt ?? new Date().toISOString();
+  const back = () => (step === 'info' ? router.back() : setStep('info'));
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {step === 'info' && (
+      <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {step === 'info' ? (
           <>
             <Text style={styles.heading}>Thông tin dự án</Text>
             <Label text="Tên dự án" required />
-            <TextInput style={styles.input} placeholder="Nhà anh Minh" value={name} onChangeText={setName} />
+            <TextInput
+              style={styles.input}
+              placeholder="Nhập tên dự án"
+              placeholderTextColor={colors.locked}
+              value={d.name}
+              onChangeText={(name) => setD({ name })}
+            />
             <Label text="Địa chỉ" required />
             <TextInput
               style={styles.input}
-              placeholder="234 Nguyễn Trãi, Q.1, TP.HCM"
-              value={address}
-              onChangeText={setAddress}
+              placeholder="Nhập địa chỉ công trình"
+              placeholderTextColor={colors.locked}
+              value={d.address}
+              onChangeText={(address) => setD({ address })}
             />
             <Label text="Số tầng" required />
             <TextInput
               style={styles.input}
-              placeholder="3 tầng + 1 sân thượng"
-              value={floors}
-              onChangeText={setFloors}
+              placeholder="Nhập số tầng"
+              placeholderTextColor={colors.locked}
+              value={d.floors}
+              onChangeText={(floors) => setD({ floors })}
             />
             <Label text="Loại công trình" />
             <View style={styles.chipRow}>
               {BUILDING_TYPES.map((t) => (
                 <TouchableOpacity
                   key={t}
-                  style={[styles.chip, buildingType === t && styles.chipActive]}
-                  onPress={() => setBuildingType(t)}
+                  style={[styles.chip, d.buildingType === t && styles.chipActive]}
+                  onPress={() => setD({ buildingType: t })}
                 >
-                  <Text style={[styles.chipText, buildingType === t && styles.chipTextActive]}>{t}</Text>
+                  <Text style={[styles.chipText, d.buildingType === t && styles.chipTextActive]}>{t}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -279,30 +261,52 @@ export default function CreateProject() {
               {CONTRACTS.map((c) => (
                 <TouchableOpacity
                   key={c.value}
-                  style={[styles.contractCard, contract === c.value && styles.contractCardOn]}
-                  onPress={() => setContract(c.value)}
+                  style={[styles.contractCard, d.contract === c.value && styles.contractCardOn]}
+                  onPress={() => setD({ contract: c.value })}
                 >
-                  <Text style={[styles.phaseName, contract === c.value && { color: colors.primary }]}>{c.label}</Text>
+                  <Text style={[styles.phaseName, d.contract === c.value && { color: colors.primary }]}>{c.label}</Text>
                   <Text style={styles.phaseSub}>{c.hint}</Text>
                 </TouchableOpacity>
               ))}
             </View>
             <Label text="Ngày dự kiến bắt đầu" />
-            <DateField value={startDate} onChange={setStartDate} placeholder="Chọn ngày bắt đầu" />
+            <DateField
+              value={startDate}
+              onChange={(v) => setD({ startDate: v.toISOString() })}
+              placeholder="Chọn ngày bắt đầu"
+            />
             <Label text="Ngày dự kiến hoàn thành" />
-            <DateField value={endDate} onChange={setEndDate} placeholder="Chọn ngày hoàn thành" minimumDate={startDate ?? undefined} />
+            <DateField
+              value={endDate}
+              onChange={(v) => setD({ endDate: v.toISOString() })}
+              placeholder="Chọn ngày hoàn thành"
+              minimumDate={startDate ?? undefined}
+            />
 
-            {!driveAccountId && (
-              <Text style={styles.hintBox}>Ảnh, video của dự án lưu vào Google Drive của tài khoản bạn kết nối (miễn phí 15GB).</Text>
-            )}
-            {!driveAccountId && (
-              <TouchableOpacity style={styles.driveBtn} disabled={connectingDrive} onPress={connectDrive}>
-                {connectingDrive ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : (
-                  <Text style={styles.driveBtnText}>📁 Kết nối Google Drive</Text>
-                )}
-              </TouchableOpacity>
+            <Label text="Lưu trữ ảnh, video" required />
+            {driveAccountId ? (
+              <View style={styles.driveOk}>
+                <Feather name="check-circle" size={16} color={colors.primary} />
+                <Text style={styles.driveOkText}>
+                  Đã kết nối Google Drive
+                  {driveAccounts?.find((a) => a.id === driveAccountId)?.email
+                    ? ` · ${driveAccounts.find((a) => a.id === driveAccountId)!.email}`
+                    : ''}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <Text style={styles.hintBox}>
+                  Ảnh, video, hóa đơn của dự án lưu vào Google Drive của tài khoản bạn kết nối (miễn phí 15GB).
+                </Text>
+                <TouchableOpacity style={styles.driveBtn} disabled={connectingDrive} onPress={connectDrive}>
+                  {connectingDrive ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : (
+                    <Text style={styles.driveBtnText}>📁 Kết nối Google Drive</Text>
+                  )}
+                </TouchableOpacity>
+              </>
             )}
 
             <PrimaryButton label="Tiếp tục →" onPress={next} />
@@ -310,222 +314,489 @@ export default function CreateProject() {
               <Text style={styles.warnText}>⚠️ Chủ nhà: tối đa 1 dự án. Nhà thầu: theo gói đã mua.</Text>
             </View>
           </>
+        ) : (
+          <CustomizeStep
+            phases={phases}
+            loading={loadingTemplate}
+            creatorRole={creatorRole}
+            submitting={createProject.isPending}
+            onSubmit={() => createProject.mutate()}
+          />
         )}
 
-        {step === 'steps' && (
-          <>
-            <View style={styles.selRow}>
-              <Text style={styles.selCount}>
-                Đã chọn {selected.length}/{phases.length} bước
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity onPress={() => setExcluded([])}>
-                  <Text style={styles.linkText}>Chọn tất cả</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setExcluded(phases.map((p) => p.code))}>
-                  <Text style={[styles.linkText, { color: colors.textMuted }]}>Bỏ tất cả</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-            <Text style={styles.hintBox}>
-              Đã chọn sẵn các bước theo loại nhà ({buildingType}) và hình thức hợp đồng. Không chắc thì cứ để nguyên — có thể thêm/bớt sau ở Kế hoạch thi công.
-            </Text>
-            {!templatePhases && <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />}
-            {phases.map((p, i) => {
-              const checked = !excluded.includes(p.code);
-              const newStage = i === 0 || stageOf(phases[i - 1].order) !== stageOf(p.order);
-              return (
-                <View key={p.code}>
-                  {newStage && <Text style={styles.stage}>{stageOf(p.order)}</Text>}
-                  <TouchableOpacity style={styles.phaseRow} onPress={() => togglePhase(p.code)}>
-                    <View style={[styles.checkbox, checked && styles.checkboxOn]}>
-                      {checked && <Feather name="check" size={12} color="#fff" />}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.phaseName}>
-                        {p.code}: {p.name}
-                      </Text>
-                      <Text style={styles.phaseSub}>{p.stepCount} bước nhỏ</Text>
-                    </View>
-                    {p.repeatsPerFloor ? (
-                      <Text style={[styles.badge, styles.badgeBlue]}>Lặp/tầng</Text>
-                    ) : (
-                      <Text style={[styles.badge, checked ? styles.badgeGreen : styles.badgeGray]}>
-                        {checked ? 'Chuẩn' : 'Chọn'}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
-            <PrimaryButton label="Tiếp tục →" onPress={next} />
-          </>
-        )}
-
-        {step === 'custom' && (
-          <>
-            <Text style={styles.heading}>Thêm bước nhỏ & hạng mục mới</Text>
-            {selected.map((p) => {
-              const extras = extraSteps.filter((x) => x.phaseCode === p.code);
-              const open = editingPhase === p.code;
-              return (
-                <View key={p.code} style={styles.card}>
-                  <TouchableOpacity
-                    style={styles.cardHeader}
-                    onPress={() => setEditingPhase(open ? null : p.code)}
-                  >
-                    <Text style={styles.cardTitle}>
-                      {p.code}: {p.name} — Bước nhỏ
-                    </Text>
-                    <Feather name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
-                  </TouchableOpacity>
-                  {open && (
-                    <>
-                      {p.stepNames.map((s, i) => (
-                        <View key={i} style={styles.subStep}>
-                          <Text style={styles.subStepName}>● {s}</Text>
-                          <Text style={styles.subStepHint}>
-                            {i === 0 ? 'Bước chuẩn — không xoá được' : 'Bước chuẩn'}
-                          </Text>
-                        </View>
-                      ))}
-                      {extras.map((x, i) => (
-                        <View key={`x${i}`} style={[styles.subStep, styles.subStepCustom]}>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.subStepName}>+ {x.name}</Text>
-                            <Text style={styles.subStepHint}>Bước tuỳ chỉnh — có thể xoá 🗑️</Text>
-                          </View>
-                          <Text style={[styles.badge, styles.badgeAmber]}>Tuỳ chỉnh</Text>
-                          <TouchableOpacity
-                            onPress={() => setExtraSteps((prev) => prev.filter((y) => y !== x))}
-                            hitSlop={8}
-                          >
-                            <Feather name="trash-2" size={15} color={colors.danger} />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                      <View style={styles.addStepRow}>
-                        <TextInput
-                          style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                          placeholder="Tên bước nhỏ tuỳ chỉnh"
-                          value={newStepName}
-                          onChangeText={setNewStepName}
-                        />
-                        <TouchableOpacity
-                          disabled={!newStepName.trim()}
-                          onPress={() => {
-                            setExtraSteps((prev) => [...prev, { phaseCode: p.code, name: newStepName.trim() }]);
-                            setNewStepName('');
-                          }}
-                        >
-                          <Text style={[styles.linkText, !newStepName.trim() && { opacity: 0.4 }]}>Thêm</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </>
-                  )}
-                  {!open && (
-                    <TouchableOpacity onPress={() => setEditingPhase(p.code)}>
-                      <Text style={styles.dashedLink}>+ Thêm bước nhỏ tuỳ chỉnh</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              );
-            })}
-
-            <Text style={styles.sectionTitle}>Hạng mục Add-on</Text>
-            {customPhases.map((p, i) => (
-              <View key={i} style={[styles.card, styles.addonCard]}>
-                <View style={styles.cardHeader}>
-                  <Text style={styles.cardTitle}>{p.name}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Text style={[styles.badge, styles.badgeGreen]}>Add-on</Text>
-                    <TouchableOpacity onPress={() => setCustomPhases((prev) => prev.filter((_, j) => j !== i))}>
-                      <Feather name="trash-2" size={15} color={colors.danger} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <Text style={styles.phaseSub}>{p.steps.length} bước nhỏ tuỳ chỉnh</Text>
-              </View>
-            ))}
-            {showAddon ? (
-              <View style={styles.card}>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Tên hạng mục (VD: Hồ bơi mini)"
-                  value={addonName}
-                  onChangeText={setAddonName}
-                />
-                <TextInput
-                  style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
-                  placeholder={'Các bước nhỏ, mỗi dòng 1 bước'}
-                  multiline
-                  value={addonSteps}
-                  onChangeText={setAddonSteps}
-                />
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <TouchableOpacity style={styles.secondaryBtn} onPress={() => setShowAddon(false)}>
-                    <Text style={styles.secondaryBtnText}>Huỷ</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[styles.primaryBtn, { flex: 2, marginTop: 0 }]} onPress={saveAddon}>
-                    <Text style={styles.primaryBtnText}>Lưu hạng mục</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <TouchableOpacity style={styles.dashedBtn} onPress={() => setShowAddon(true)}>
-                <Text style={styles.dashedBtnText}>+ Thêm hạng mục Add-on mới</Text>
-              </TouchableOpacity>
-            )}
-            <PrimaryButton label="Tiếp tục →" onPress={next} loading={createProject.isPending} />
-          </>
-        )}
-
-        {step === 'invite' && project && (
-          <>
-            <InviteMembers projectId={project.id} myRole={creatorRole} />
-            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 16, flex: 0 }]} onPress={next}>
-              <Text style={styles.secondaryBtnText}>Tiếp tục →</Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        {step === 'confirm' && (
-          <>
-            <View style={styles.readyIcon}>
-              <Feather name="check" size={30} color="#fff" />
-            </View>
-            <Text style={[styles.heading, { textAlign: 'center', fontSize: 20 }]}>Sẵn sàng bắt đầu!</Text>
-            <Text style={styles.subCenter}>Kiểm tra thông tin trước khi khởi động</Text>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Tóm tắt dự án</Text>
-              <Row k="Dự án" v={name} />
-              <Row k="Địa chỉ" v={address} />
-              <Row k="Số tầng" v={floors} />
-              <Row k="Bước đã chọn" v={`${selected.length}/${phases.length} bước`} />
-              <Row k="Thành viên" v={invitedSummary} />
-              <Row k="Google Drive" v={driveAccountId ? 'Đã kết nối ✓' : 'Chưa kết nối'} />
-              <Row k="Telegram" v={me?.telegramChatId ? 'Đã kết nối ✓' : 'Chưa kết nối'} />
-            </View>
-            <View style={styles.trialBox}>
-              <Text style={styles.trialTitle}>🎁 2 tháng dùng thử miễn phí</Text>
-              <Text style={styles.trialSub}>
-                Từ {addMonthsVn(trialStart, 0)} đến {addMonthsVn(trialStart, 2)}
-              </Text>
-            </View>
-            <PrimaryButton label="Bắt đầu dự án" onPress={() => router.replace(`/project/${project!.id}`)} />
-            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 10, flex: 0 }]} onPress={back}>
-              <Text style={styles.secondaryBtnText}>Chỉnh sửa thiết lập</Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        {step !== 'confirm' && (
-          <TouchableOpacity onPress={back}>
-            <Text style={styles.backText}>{step === 'info' ? 'Huỷ' : '← Quay lại'}</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity onPress={back} hitSlop={HIT_SLOP}>
+          <Text style={styles.backText}>{step === 'info' ? 'Huỷ' : '← Quay lại thông tin dự án'}</Text>
+        </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** Màn Tùy chỉnh hạng mục: tìm bước, thu gọn/mở từng hạng mục, thêm hạng mục chính & bước nhỏ,
+ * xoá bước/hạng mục không làm, mời thầu & giám sát. */
+function CustomizeStep({
+  phases,
+  loading,
+  creatorRole,
+  submitting,
+  onSubmit,
+}: {
+  phases: TemplatePhase[];
+  loading: boolean;
+  creatorRole: 'OWNER' | 'MAIN_CONTRACTOR';
+  submitting: boolean;
+  onSubmit: () => void;
+}) {
+  const d = useProjectDraft();
+  const setD = d.set;
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<string[]>([]);
+  const [showAddPhase, setShowAddPhase] = useState(false);
+
+  const query = norm(q.trim());
+  const active = phases.filter((p) => !d.excluded.includes(p.code));
+  const removed = phases.filter((p) => d.excluded.includes(p.code));
+  const visible = query
+    ? active.filter(
+        (p) =>
+          norm(`${p.code} ${p.name}`).includes(query) ||
+          p.steps.some((s) => norm(s.name).includes(query)) ||
+          d.extraSteps.some((x) => x.phaseCode === p.code && norm(x.name).includes(query)),
+      )
+    : active;
+  const allOpen = visible.length > 0 && visible.every((p) => open.includes(p.code));
+  const isOpen = (code: string) => open.includes(code) || !!query;
+  const toggle = (code: string) => setOpen((o) => (o.includes(code) ? o.filter((c) => c !== code) : [...o, code]));
+
+  return (
+    <>
+      <View style={styles.banner}>
+        <Text style={styles.bannerText}>
+          Quý khách có thể thêm hoặc bớt các hạng mục trong Hợp Đồng. Hãy cùng đơn vị thi công làm kỹ các bước này
+          để đảm bảo chuẩn trong việc báo cáo.
+        </Text>
+      </View>
+
+      <View style={styles.searchRow}>
+        <View style={styles.searchBox}>
+          <Feather name="search" size={16} color={colors.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Tìm bước, vd: tô trát"
+            placeholderTextColor={colors.locked}
+            value={q}
+            onChangeText={setQ}
+          />
+          {!!q && (
+            <TouchableOpacity onPress={() => setQ('')} hitSlop={HIT_SLOP}>
+              <Feather name="x" size={16} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+        <TouchableOpacity style={styles.darkBtn} onPress={() => setShowAddPhase((v) => !v)}>
+          <Text style={styles.darkBtnText}>{showAddPhase ? 'Đóng' : '+ Hạng mục chính'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {showAddPhase && <AddPhaseForm onDone={() => setShowAddPhase(false)} />}
+
+      {d.customPhases.map((p, i) => (
+        <View key={`c${i}`} style={[styles.card, styles.newCard]}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>{p.name}</Text>
+            <Text style={[styles.badge, styles.badgeAmber]}>MỚI</Text>
+            <TouchableOpacity
+              hitSlop={HIT_SLOP}
+              onPress={() => setD((s) => ({ customPhases: s.customPhases.filter((_, j) => j !== i) }))}
+            >
+              <Feather name="trash-2" size={16} color={colors.danger} />
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.phaseSub}>
+            Hạng mục chính thêm · {p.steps.length} bước nhỏ · dự kiến {p.plannedDurationDays} ngày
+          </Text>
+          {p.steps.map((s, j) => (
+            <Text key={j} style={styles.newStep}>
+              {j + 1}. {s.name}
+            </Text>
+          ))}
+        </View>
+      ))}
+
+      <View style={styles.listHead}>
+        <Text style={styles.listCount}>
+          {active.length} hạng mục{query ? ` · ${visible.length} khớp` : ''}
+        </Text>
+        {!query && visible.length > 0 && (
+          <TouchableOpacity onPress={() => setOpen(allOpen ? [] : visible.map((p) => p.code))} hitSlop={HIT_SLOP}>
+            <Text style={styles.linkText}>{allOpen ? 'Thu gọn tất cả' : 'Mở tất cả'}</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {loading && <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />}
+      {!loading && visible.length === 0 && (
+        <Text style={[styles.phaseSub, { textAlign: 'center', marginVertical: 16 }]}>Không có bước nào khớp “{q}”.</Text>
+      )}
+
+      {visible.map((p) => (
+        <PhaseCard key={p.code} phase={p} open={isOpen(p.code)} onToggle={() => toggle(p.code)} query={query} />
+      ))}
+
+      {removed.length > 0 && (
+        <View style={styles.removedBox}>
+          <Text style={styles.removedTitle}>Đã bỏ {removed.length} hạng mục</Text>
+          {removed.map((p) => (
+            <View key={p.code} style={styles.removedRow}>
+              <Text style={[styles.phaseSub, { flex: 1, marginTop: 0 }]}>
+                {p.code} · {p.name}
+              </Text>
+              <TouchableOpacity
+                hitSlop={HIT_SLOP}
+                onPress={() => setD((s) => ({ excluded: s.excluded.filter((c) => c !== p.code) }))}
+              >
+                <Text style={styles.linkText}>Khôi phục</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <InviteSection creatorRole={creatorRole} />
+
+      <PrimaryButton label="Tạo dự án & bắt đầu báo cáo" onPress={onSubmit} loading={submitting} />
+      <Text style={styles.footNote}>Tạo xong là chốt kế hoạch, vào thẳng phần báo cáo theo ngày.</Text>
+    </>
+  );
+}
+
+function PhaseCard({
+  phase: p,
+  open,
+  onToggle,
+  query,
+}: {
+  phase: TemplatePhase;
+  open: boolean;
+  onToggle: () => void;
+  query: string;
+}) {
+  const d = useProjectDraft();
+  const setD = d.set;
+  const steps = p.steps.filter((s) => !d.excludedSteps.includes(`${p.code}#${s.order}`));
+  const extras = d.extraSteps.filter((x) => x.phaseCode === p.code);
+  const total = steps.length + extras.length;
+
+  const removePhase = () => {
+    const doIt = () => setD((s) => ({ excluded: [...s.excluded, p.code] }));
+    if (Platform.OS === 'web') return doIt();
+    Alert.alert('Bỏ hạng mục?', `${p.code} · ${p.name}`, [
+      { text: 'Huỷ', style: 'cancel' },
+      { text: 'Bỏ', style: 'destructive', onPress: doIt },
+    ]);
+  };
+  const hit = (name: string) => !!query && norm(name).includes(query);
+
+  return (
+    <View style={styles.card}>
+      <TouchableOpacity style={styles.cardHeader} onPress={onToggle} activeOpacity={0.7}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>
+            {p.code} · {p.name}
+          </Text>
+          <Text style={styles.phaseSub}>
+            Dự kiến {p.defaultDurationDays} ngày · {total} bước nhỏ
+          </Text>
+        </View>
+        <TouchableOpacity onPress={removePhase} hitSlop={HIT_SLOP} style={styles.trashBtn}>
+          <Feather name="trash-2" size={15} color={colors.danger} />
+        </TouchableOpacity>
+        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textMuted} />
+      </TouchableOpacity>
+      {open && (
+        <View style={{ marginTop: 6 }}>
+          {steps.map((s, i) => (
+            <View key={s.order} style={styles.subStep}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.subStepName, hit(s.name) && styles.hit]}>
+                  {i + 1}. {s.name}
+                  {s.mandatory && <Text style={{ color: colors.danger }}> * bắt buộc</Text>}
+                </Text>
+                <Text style={styles.subStepHint}>
+                  Tối thiểu {s.minPhotos} ảnh{s.requiresVideo ? ' · có quay video' : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.delBtn}
+                hitSlop={HIT_SLOP}
+                onPress={() => setD((st) => ({ excludedSteps: [...st.excludedSteps, `${p.code}#${s.order}`] }))}
+              >
+                <Feather name="trash-2" size={12} color={colors.danger} />
+                <Text style={styles.delText}>Xóa</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+          {extras.map((x, i) => (
+            <View key={`x${i}`} style={[styles.subStep, styles.subStepCustom]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.subStepName, hit(x.name) && styles.hit]}>
+                  {steps.length + i + 1}. {x.name}
+                  {x.mandatory && <Text style={{ color: colors.danger }}> * bắt buộc</Text>}
+                </Text>
+                <Text style={styles.subStepHint}>
+                  Tối thiểu {x.minPhotos} ảnh{x.requiresVideo ? ' · có quay video' : ''} · bước thêm
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.delBtn}
+                hitSlop={HIT_SLOP}
+                onPress={() => setD((st) => ({ extraSteps: st.extraSteps.filter((y) => y !== x) }))}
+              >
+                <Feather name="trash-2" size={12} color={colors.danger} />
+                <Text style={styles.delText}>Xóa</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+          {p.steps.length > steps.length && (
+            <TouchableOpacity
+              hitSlop={HIT_SLOP}
+              onPress={() =>
+                setD((st) => ({ excludedSteps: st.excludedSteps.filter((k) => !k.startsWith(`${p.code}#`)) }))
+              }
+            >
+              <Text style={[styles.linkText, { marginTop: 8 }]}>
+                Khôi phục {p.steps.length - steps.length} bước đã xóa
+              </Text>
+            </TouchableOpacity>
+          )}
+          <AddStepForm phaseCode={p.code} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function StepOptions({
+  minPhotos,
+  setMinPhotos,
+  video,
+  setVideo,
+  mandatory,
+  setMandatory,
+}: {
+  minPhotos: number;
+  setMinPhotos: (n: number) => void;
+  video: boolean;
+  setVideo: (v: boolean) => void;
+  mandatory: boolean;
+  setMandatory: (v: boolean) => void;
+}) {
+  return (
+    <>
+      <View style={styles.optRow}>
+        <Text style={styles.optLabel}>Số ảnh tối thiểu</Text>
+        <View style={styles.stepper}>
+          <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setMinPhotos(Math.max(1, minPhotos - 1))}>
+            <Feather name="minus" size={16} color={colors.text} />
+          </TouchableOpacity>
+          <Text style={styles.stepperVal}>{minPhotos}</Text>
+          <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setMinPhotos(Math.min(10, minPhotos + 1))}>
+            <Feather name="plus" size={16} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+      </View>
+      <View style={styles.optRow}>
+        <Text style={styles.optLabel}>Bắt buộc quay video</Text>
+        <Switch value={video} onValueChange={setVideo} trackColor={{ true: colors.primary }} />
+      </View>
+      <View style={styles.optRow}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.optLabel}>Bước bắt buộc</Text>
+          <Text style={styles.subStepHint}>Không bỏ qua được lúc thi công</Text>
+        </View>
+        <Switch value={mandatory} onValueChange={setMandatory} trackColor={{ true: colors.primary }} />
+      </View>
+    </>
+  );
+}
+
+function AddStepForm({ phaseCode }: { phaseCode: string }) {
+  const setD = useProjectDraft((s) => s.set);
+  const [name, setName] = useState('');
+  const [minPhotos, setMinPhotos] = useState(2);
+  const [video, setVideo] = useState(false);
+  const [mandatory, setMandatory] = useState(false);
+  const add = () => {
+    if (!name.trim()) return;
+    const x: ExtraStep = { phaseCode, name: name.trim(), minPhotos, requiresVideo: video, mandatory };
+    setD((s) => ({ extraSteps: [...s.extraSteps, x] }));
+    setName('');
+    setVideo(false);
+    setMandatory(false);
+  };
+  return (
+    <View style={styles.addBox}>
+      <Text style={styles.addTitle}>Thêm bước nhỏ cho hạng mục này</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="Tên bước (VD: Chụp hiện trạng vỉa hè)"
+        placeholderTextColor={colors.locked}
+        value={name}
+        onChangeText={setName}
+      />
+      <StepOptions
+        minPhotos={minPhotos}
+        setMinPhotos={setMinPhotos}
+        video={video}
+        setVideo={setVideo}
+        mandatory={mandatory}
+        setMandatory={setMandatory}
+      />
+      <TouchableOpacity style={[styles.outlineBtn, !name.trim() && { opacity: 0.5 }]} disabled={!name.trim()} onPress={add}>
+        <Text style={styles.outlineBtnText}>+ Thêm bước</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+function AddPhaseForm({ onDone }: { onDone: () => void }) {
+  const setD = useProjectDraft((s) => s.set);
+  const [name, setName] = useState('');
+  const [days, setDays] = useState('3');
+  const [steps, setSteps] = useState('');
+  const [minPhotos, setMinPhotos] = useState(2);
+  const [video, setVideo] = useState(false);
+  const [mandatory, setMandatory] = useState(true);
+  const save = () => {
+    const list = steps
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!name.trim() || list.length === 0) {
+      Alert.alert('Thiếu thông tin', 'Cần tên hạng mục và ít nhất 1 bước nhỏ (mỗi dòng 1 bước).');
+      return;
+    }
+    setD((s) => ({
+      customPhases: [
+        ...s.customPhases,
+        {
+          name: name.trim(),
+          plannedDurationDays: Math.max(1, parseInt(days, 10) || 1),
+          steps: list.map((n) => ({ name: n, minPhotos, requiresVideo: video, mandatory })),
+        },
+      ],
+    }));
+    onDone();
+  };
+  return (
+    <View style={[styles.card, styles.newCard]}>
+      <Text style={styles.addTitle}>Thêm hạng mục chính</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="Tên hạng mục (VD: Ốp gạch trang trí bếp)"
+        placeholderTextColor={colors.locked}
+        value={name}
+        onChangeText={setName}
+      />
+      <View style={styles.optRow}>
+        <Text style={styles.optLabel}>Dự kiến (ngày)</Text>
+        <TextInput
+          style={[styles.input, styles.daysInput]}
+          keyboardType="number-pad"
+          value={days}
+          onChangeText={setDays}
+        />
+      </View>
+      <TextInput
+        style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
+        placeholder={'Các bước nhỏ, mỗi dòng 1 bước'}
+        placeholderTextColor={colors.locked}
+        multiline
+        value={steps}
+        onChangeText={setSteps}
+      />
+      <StepOptions
+        minPhotos={minPhotos}
+        setMinPhotos={setMinPhotos}
+        video={video}
+        setVideo={setVideo}
+        mandatory={mandatory}
+        setMandatory={setMandatory}
+      />
+      <PrimaryButton label="Lưu hạng mục" onPress={save} />
+    </View>
+  );
+}
+
+function InviteSection({ creatorRole }: { creatorRole: 'OWNER' | 'MAIN_CONTRACTOR' }) {
+  const d = useProjectDraft();
+  const setD = d.set;
+  const roles = INVITE_ROLES[creatorRole];
+  const [role, setRole] = useState<ProjectRole>(roles[0].role);
+  const [contact, setContact] = useState('');
+  const [name, setName] = useState('');
+  const c = contact.trim();
+  const valid = c.includes('@') ? /^\S+@\S+\.\S+$/.test(c) : /^(0|\+84)\d{9,10}$/.test(c.replace(/\s/g, ''));
+  const labelOf = (r: ProjectRole) => roles.find((x) => x.role === r)?.label ?? r;
+  const add = () => {
+    if (!valid) return;
+    if (d.invitees.some((i) => i.contact === c)) return;
+    setD((s) => ({ invitees: [...s.invitees, { contact: c, name: name.trim(), role }] }));
+    setContact('');
+    setName('');
+  };
+  return (
+    <View style={[styles.card, { marginTop: 8 }]}>
+      <Text style={styles.addTitle}>Mời {roles.map((r) => r.label.toLowerCase()).join(' & ')}</Text>
+      <Text style={[styles.subStepHint, { marginBottom: 10 }]}>
+        Cùng xem và thống nhất các hạng mục. Lời mời được gửi khi tạo dự án — có thể mời thêm sau ở tab Thành viên.
+      </Text>
+      <View style={styles.chipRow}>
+        {roles.map((r) => (
+          <TouchableOpacity
+            key={r.role}
+            style={[styles.chip, role === r.role && styles.chipActive]}
+            onPress={() => setRole(r.role)}
+          >
+            <Text style={[styles.chipText, role === r.role && styles.chipTextActive]}>{r.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <TextInput
+        style={styles.input}
+        placeholder="Email hoặc số điện thoại"
+        placeholderTextColor={colors.locked}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        value={contact}
+        onChangeText={setContact}
+      />
+      <TextInput
+        style={styles.input}
+        placeholder="Tên (tuỳ chọn)"
+        placeholderTextColor={colors.locked}
+        value={name}
+        onChangeText={setName}
+      />
+      <TouchableOpacity style={[styles.outlineBtn, !valid && { opacity: 0.5 }]} disabled={!valid} onPress={add}>
+        <Text style={styles.outlineBtnText}>+ Thêm {labelOf(role).toLowerCase()}</Text>
+      </TouchableOpacity>
+      {d.invitees.map((inv) => (
+        <View key={inv.contact} style={styles.inviteRow}>
+          <Text style={[styles.badge, styles.badgeGreen]}>{labelOf(inv.role)}</Text>
+          <Text style={[styles.subStepName, { flex: 1 }]} numberOfLines={1}>
+            {inv.name ? `${inv.name} · ` : ''}
+            {inv.contact}
+          </Text>
+          <TouchableOpacity
+            hitSlop={HIT_SLOP}
+            onPress={() => setD((s) => ({ invitees: s.invitees.filter((x) => x !== inv) }))}
+          >
+            <Feather name="x" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -538,39 +809,17 @@ function Label({ text, required }: { text: string; required?: boolean }) {
   );
 }
 
-function Row({ k, v }: { k: string; v: string }) {
+function PrimaryButton({ label, onPress, loading }: { label: string; onPress: () => void; loading?: boolean }) {
   return (
-    <Text style={styles.summaryRow}>
-      <Text style={{ fontWeight: '700' }}>{k}:</Text> {v}
-    </Text>
-  );
-}
-
-function PrimaryButton({
-  label,
-  onPress,
-  loading,
-  disabled,
-}: {
-  label: string;
-  onPress: () => void;
-  loading?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <TouchableOpacity
-      style={[styles.primaryBtn, (loading || disabled) && { opacity: 0.6 }]}
-      disabled={loading || disabled}
-      onPress={onPress}
-    >
+    <TouchableOpacity style={[styles.primaryBtn, loading && { opacity: 0.6 }]} disabled={loading} onPress={onPress}>
       {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>{label}</Text>}
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 16, paddingBottom: 40 },
+  container: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: 16, paddingBottom: 48 },
   heading: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 14 },
   label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 6 },
   input: {
@@ -581,33 +830,40 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: colors.text,
-    marginBottom: 14,
+    marginBottom: 12,
     backgroundColor: '#fff',
   },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
-  chip: { borderWidth: 1.5, borderColor: '#E5E5E5', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  chip: {
+    borderWidth: 1.5,
+    borderColor: '#E5E5E5',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: '#fff',
+  },
   chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { fontSize: 13, color: colors.text, fontWeight: '600' },
   chipTextActive: { color: colors.primary },
   primaryBtn: {
     backgroundColor: colors.primary,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 14,
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 12,
     minHeight: 50,
     justifyContent: 'center',
   },
   primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  secondaryBtn: {
-    flex: 1,
+  outlineBtn: {
     borderWidth: 1.5,
-    borderColor: '#E5E5E5',
+    borderColor: colors.primary,
     borderRadius: 10,
-    padding: 14,
+    padding: 11,
     alignItems: 'center',
+    marginTop: 4,
   },
-  secondaryBtnText: { color: colors.text, fontWeight: '700' },
+  outlineBtnText: { color: colors.primary, fontWeight: '700' },
   warnBox: { backgroundColor: '#FFFBEB', borderRadius: 10, padding: 12, marginTop: 14 },
   warnText: { fontSize: 12, color: '#92400E' },
   driveBtn: {
@@ -618,37 +874,45 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: 'center',
     marginBottom: 6,
+    backgroundColor: '#fff',
   },
   driveBtnText: { color: colors.primary, fontWeight: '700' },
-  selRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  selCount: { fontSize: 14, fontWeight: '800', color: colors.primary },
-  linkText: { fontSize: 13, fontWeight: '700', color: colors.primary },
-  stage: { fontSize: 12, fontWeight: '800', color: colors.textMuted, marginTop: 16, marginBottom: 6 },
-  hintBox: { fontSize: 12, color: colors.textMuted, backgroundColor: '#F9FAFB', borderRadius: 10, padding: 10, marginBottom: 6 },
-  contractCard: { borderWidth: 1.5, borderColor: '#E5E5E5', borderRadius: 10, padding: 12 },
-  contractCardOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  phaseRow: {
+  driveOk: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: '#E5E5E5',
+    gap: 8,
+    backgroundColor: colors.primaryLight,
     borderRadius: 10,
     padding: 12,
-    marginBottom: 8,
+    marginBottom: 6,
   },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: '#22C55E',
+  driveOkText: { fontSize: 13, color: colors.primary, fontWeight: '600', flex: 1 },
+  hintBox: { fontSize: 12, color: colors.textMuted, backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 6 },
+  contractCard: { borderWidth: 1.5, borderColor: '#E5E5E5', borderRadius: 10, padding: 12, backgroundColor: '#fff' },
+  contractCardOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  phaseName: { fontSize: 14, fontWeight: '700', color: colors.text },
+  phaseSub: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  banner: { backgroundColor: colors.primary, borderRadius: 14, padding: 14, marginBottom: 12 },
+  bannerText: { color: '#fff', fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#fff',
+    borderWidth: 1.5,
+    borderColor: '#E5E5E5',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    minHeight: 46,
   },
-  checkboxOn: { backgroundColor: '#22C55E' },
-  phaseName: { fontSize: 13, fontWeight: '700', color: colors.text },
-  phaseSub: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  searchInput: { flex: 1, fontSize: 14, color: colors.text, paddingVertical: 10 },
+  darkBtn: { backgroundColor: '#14532D', borderRadius: 10, paddingHorizontal: 14, justifyContent: 'center' },
+  darkBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  listHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  listCount: { fontSize: 12, fontWeight: '700', color: colors.textMuted },
+  linkText: { fontSize: 13, fontWeight: '700', color: colors.primary },
   badge: {
     fontSize: 10,
     fontWeight: '700',
@@ -658,45 +922,71 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   badgeGreen: { color: colors.primary, backgroundColor: colors.primaryLight },
-  badgeBlue: { color: '#1D4ED8', backgroundColor: '#EFF6FF' },
-  badgeAmber: { color: '#B45309', backgroundColor: '#FFFBEB' },
-  badgeGray: { color: colors.textMuted, backgroundColor: '#F3F4F6' },
-  card: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 12, marginBottom: 10 },
-  addonCard: { borderStyle: 'dashed', borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  cardTitle: { fontSize: 13, fontWeight: '800', color: colors.text, flex: 1 },
-  subStep: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
-  subStepCustom: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  badgeAmber: { color: '#B45309', backgroundColor: '#FEF3C7' },
+  card: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    backgroundColor: '#fff',
+  },
+  newCard: { borderColor: '#FCD34D', backgroundColor: '#FFFBEB' },
+  newStep: { fontSize: 13, color: colors.text, marginTop: 6 },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardTitle: { fontSize: 14, fontWeight: '800', color: colors.text, flex: 1 },
+  trashBtn: { backgroundColor: '#FEF2F2', borderRadius: 8, padding: 7 },
+  subStep: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  subStepCustom: { backgroundColor: '#FFFBEB', borderRadius: 8, paddingHorizontal: 8 },
   subStepName: { fontSize: 13, color: colors.text, fontWeight: '600' },
   subStepHint: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
-  addStepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  dashedLink: { fontSize: 12, color: colors.primary, fontWeight: '700', marginTop: 8 },
-  sectionTitle: { fontSize: 14, fontWeight: '800', color: colors.text, marginTop: 14, marginBottom: 8 },
-  dashedBtn: {
+  hit: { backgroundColor: '#FEF08A' },
+  delBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  delText: { fontSize: 12, color: colors.danger, fontWeight: '700' },
+  addBox: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  addTitle: { fontSize: 14, fontWeight: '800', color: colors.primary, marginBottom: 10 },
+  optRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 10 },
+  optLabel: { fontSize: 13, color: colors.text, fontWeight: '600' },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
     borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.primary,
+    borderColor: '#E5E5E5',
     borderRadius: 10,
-    padding: 12,
-    alignItems: 'center',
-    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  dashedBtnText: { color: colors.primary, fontWeight: '700' },
-  readyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.primary,
+  stepperVal: { fontSize: 15, fontWeight: '800', color: colors.text, minWidth: 18, textAlign: 'center' },
+  daysInput: { width: 80, marginBottom: 0, textAlign: 'center', paddingVertical: 8 },
+  removedBox: { backgroundColor: '#F3F4F6', borderRadius: 12, padding: 12, marginBottom: 10 },
+  removedTitle: { fontSize: 13, fontWeight: '700', color: colors.textMuted, marginBottom: 6 },
+  removedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  inviteRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
     marginTop: 8,
-    marginBottom: 12,
   },
-  subCenter: { textAlign: 'center', color: colors.textMuted, fontSize: 13, marginTop: -8, marginBottom: 16 },
-  summaryRow: { fontSize: 13, color: colors.text, marginTop: 8 },
-  trialBox: { backgroundColor: colors.primaryLight, borderRadius: 10, padding: 14, alignItems: 'center', marginBottom: 6 },
-  trialTitle: { fontSize: 14, fontWeight: '800', color: colors.primary },
-  trialSub: { fontSize: 12, color: colors.textMuted, marginTop: 4 },
-  backText: { textAlign: 'center', color: colors.textMuted, marginTop: 16, fontSize: 13 },
+  footNote: { textAlign: 'center', fontSize: 12, color: colors.textMuted, marginTop: 8 },
+  backText: { textAlign: 'center', color: colors.textMuted, marginTop: 18, fontSize: 13 },
 });

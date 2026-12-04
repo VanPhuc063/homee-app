@@ -19,10 +19,14 @@ import { ProjectsService } from './projects.service';
 
 class CustomPhaseStepDto {
   @IsString() name: string;
+  @IsOptional() @IsInt() @Min(1) minPhotos?: number;
+  @IsOptional() @IsBoolean() requiresVideo?: boolean;
+  @IsOptional() @IsBoolean() mandatory?: boolean;
 }
 
 class CustomPhaseDto {
   @IsString() name: string;
+  @IsOptional() @IsInt() @Min(1) plannedDurationDays?: number;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => CustomPhaseStepDto)
@@ -32,6 +36,14 @@ class CustomPhaseDto {
 class ExtraStepDto {
   @IsString() phaseCode: string;
   @IsString() name: string;
+  @IsOptional() @IsInt() @Min(1) minPhotos?: number;
+  @IsOptional() @IsBoolean() requiresVideo?: boolean;
+  @IsOptional() @IsBoolean() mandatory?: boolean;
+}
+
+class ExcludeStepDto {
+  @IsString() phaseCode: string;
+  @IsInt() order: number;
 }
 
 class CreateProjectDto {
@@ -62,6 +74,11 @@ class CreateProjectDto {
   @ValidateNested({ each: true })
   @Type(() => ExtraStepDto)
   extraSteps?: ExtraStepDto[];
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExcludeStepDto)
+  excludeSteps?: ExcludeStepDto[];
 }
 
 class AddMemberDto {
