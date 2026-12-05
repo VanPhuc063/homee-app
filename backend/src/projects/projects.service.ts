@@ -378,7 +378,16 @@ export class ProjectsService {
    * (lookup template hoặc tạo tuỳ chỉnh). Dùng lại bởi `addPhase` (chủ nhà sửa trực tiếp lúc
    * PLANNING) và `PlanChangeService.decide` (áp dụng đề xuất đã được duyệt).
    */
-  async applyAddPhase(projectId: string, dto: { code?: string; name?: string }) {
+  async applyAddPhase(
+    projectId: string,
+    dto: {
+      code?: string;
+      name?: string;
+      /** Hạng mục tuỳ chỉnh do thầu đề xuất có thể kèm sẵn bước nhỏ + thời gian dự kiến. */
+      plannedDurationDays?: number;
+      steps?: { name: string; minPhotos?: number; requiresVideo?: boolean; mandatory?: boolean }[];
+    },
+  ) {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project) throw new NotFoundException();
     const existing = await this.prisma.phase.findMany({ where: { projectId } });
@@ -425,10 +434,31 @@ export class ProjectsService {
 
     if (!dto.name?.trim()) throw new BadRequestException('Cần tên hạng mục');
     const code = `CUSTOM-${Date.now().toString(36).toUpperCase()}`;
-    return this.prisma.phase.create({
-      data: { projectId, code, order: nextOrder, name: dto.name.trim(), status: 'LOCKED' },
+    const steps = (dto.steps ?? []).filter((s) => s?.name?.trim());
+    const created = await this.prisma.phase.create({
+      data: {
+        projectId,
+        code,
+        order: nextOrder,
+        name: dto.name.trim(),
+        status: 'LOCKED',
+        plannedDurationDays:
+          typeof dto.plannedDurationDays === 'number' && dto.plannedDurationDays > 0 ? Math.round(dto.plannedDurationDays) : undefined,
+        steps: {
+          create: steps.map((s, i) => ({
+            order: i + 1,
+            name: s.name.trim(),
+            mandatory: s.mandatory ?? false,
+            minPhotos: s.minPhotos ?? 1,
+            requiresVideo: s.requiresVideo ?? false,
+            status: 'LOCKED' as const,
+          })),
+        },
+      },
       include: { steps: true },
     });
+    if (steps.length) await this.scheduling.relinkSequentialSchedule(projectId);
+    return created;
   }
 
   /**

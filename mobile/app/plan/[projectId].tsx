@@ -833,6 +833,12 @@ export default function PlanEditor() {
       {pendingChanges.length > 0 && (
         <View style={styles.requestsBox}>
           <Text style={styles.addFormLabel}>Đề xuất thay đổi kế hoạch</Text>
+          <Link href={`/plan-changes/${projectId}`} asChild>
+            <TouchableOpacity style={styles.reviewAllBtn}>
+              <Text style={styles.reviewAllText}>Mở màn duyệt thay đổi ({pendingChanges.length})</Text>
+              <Feather name="chevron-right" size={16} color="#fff" />
+            </TouchableOpacity>
+          </Link>
           {pendingChanges.map((req) => {
             const canDecide = myRole === req.targetApproverRole;
             return (
@@ -1000,6 +1006,17 @@ export default function PlanEditor() {
 }
 
 const styles = StyleSheet.create({
+  reviewAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  reviewAllText: { color: '#fff', fontWeight: '800', fontSize: 14 },
   container: { flex: 1, backgroundColor: colors.bg },
   notice: { backgroundColor: colors.primaryLight, borderRadius: 12, padding: 12, marginBottom: 16 },
   noticeText: { color: colors.primary, fontSize: 12, lineHeight: 18 },

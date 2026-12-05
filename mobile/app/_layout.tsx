@@ -109,6 +109,7 @@ function RootStack() {
       <Stack.Screen name="payments/[projectId]" options={{ title: 'Thanh toán & phát sinh' }} />
       <Stack.Screen name="defects/[projectId]" options={{ title: 'Lỗi & khiếu nại' }} />
       <Stack.Screen name="plan/[projectId]" options={{ title: 'Kế hoạch thi công' }} />
+      <Stack.Screen name="plan-changes/[projectId]" options={{ title: 'Duyệt thay đổi' }} />
       <Stack.Screen name="calendar/[projectId]" options={{ title: 'Lịch thi công' }} />
       <Stack.Screen name="material-check/[projectId]" options={{ title: 'Duyệt vật tư' }} />
       <Stack.Screen name="material-log/[projectId]" options={{ title: 'Nhật ký vật tư' }} />

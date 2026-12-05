@@ -148,7 +148,7 @@ export class PlanChangeService {
   private apply(projectId: string, type: PlanChangeType, payload: PlanChangePayload) {
     switch (type) {
       case 'ADD_PHASE':
-        return this.projects.applyAddPhase(projectId, payload as { code?: string; name?: string });
+        return this.projects.applyAddPhase(projectId, payload);
       case 'REMOVE_PHASE':
         return this.projects.applyRemovePhase(payload.phaseId);
       case 'ADD_STEP':

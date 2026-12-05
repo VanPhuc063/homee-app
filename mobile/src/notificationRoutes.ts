@@ -42,6 +42,7 @@ export function resolveNotificationRoute(n: Notification): string | null {
       return projectId ? `/project/${projectId}` : null;
 
     case 'PLAN_CHANGE_REQUESTED':
+      return projectId ? `/plan-changes/${projectId}` : null;
     case 'PLAN_CHANGE_APPROVED':
     case 'PLAN_CHANGE_REJECTED':
     case 'PHASE_ADDED':
