@@ -95,10 +95,10 @@ export function MoneyPanel({ projectId }: { projectId: string }) {
           </View>
           {x.status === 'PENDING' && !x.mine ? (
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TouchableOpacity onPress={() => decide.mutate({ id: x.id, approve: false })}>
+              <TouchableOpacity style={decide.isPending ? { opacity: 0.5 } : undefined} disabled={decide.isPending} onPress={() => decide.mutate({ id: x.id, approve: false })}>
                 <Text style={[styles.decide, { color: colors.danger }]}>Từ chối</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => decide.mutate({ id: x.id, approve: true })}>
+              <TouchableOpacity style={decide.isPending ? { opacity: 0.5 } : undefined} disabled={decide.isPending} onPress={() => decide.mutate({ id: x.id, approve: true })}>
                 <Text style={[styles.decide, { color: colors.primary }]}>Duyệt</Text>
               </TouchableOpacity>
             </View>

@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { TouchableOpacity } from 'react-native';
 import { Feather } from '@/components/Feather';
+import { GlobalBusyBar } from '@/components/GlobalBusyBar';
 import { InvitePopup } from '@/components/InvitePopup';
 import { registerPushToken } from '@/notifications';
 import { startUploadQueue } from '@/offline/uploadQueue';
@@ -141,6 +142,7 @@ export default function RootLayout() {
         <AuthGate>
           <StatusBar style="dark" />
           <RootStack />
+          <GlobalBusyBar />
         </AuthGate>
       </QueryClientProvider>
     </GestureHandlerRootView>

@@ -179,7 +179,7 @@ export default function DailyLogPhaseScreen() {
             </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
               <TouchableOpacity
-                style={[styles.sendBtn, { flex: 1 }]}
+                style={[postReport.isPending && { opacity: 0.5 }, styles.sendBtn, { flex: 1 }]}
                 disabled={postReport.isPending}
                 onPress={() =>
                   postReport.mutate({
@@ -193,16 +193,16 @@ export default function DailyLogPhaseScreen() {
               </TouchableOpacity>
               {isSupervisor && (
                 <>
-                  <TouchableOpacity
-                    style={[styles.qualityBtn, { backgroundColor: colors.success }]}
+                  <TouchableOpacity disabled={decideQuality.isPending}
+                    style={[decideQuality.isPending && { opacity: 0.5 }, styles.qualityBtn, { backgroundColor: colors.success }]}
                     onPress={() =>
                       decideQuality.mutate({ stepId: step.stepId, body: drafts[step.stepId], qualityDecision: 'PASSED' })
                     }
                   >
                     <Text style={styles.sendBtnText}>Đạt</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.qualityBtn, { backgroundColor: colors.danger }]}
+                  <TouchableOpacity disabled={decideQuality.isPending}
+                    style={[decideQuality.isPending && { opacity: 0.5 }, styles.qualityBtn, { backgroundColor: colors.danger }]}
                     onPress={() =>
                       decideQuality.mutate({ stepId: step.stepId, body: drafts[step.stepId], qualityDecision: 'FAILED' })
                     }

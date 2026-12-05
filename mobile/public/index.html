@@ -2,7 +2,8 @@
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- maximum-scale=1: iOS Safari/Zalo không tự phóng to khi bấm vào ô nhập (chữ < 16px); người dùng vẫn chụm 2 ngón để zoom được. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#16A34A" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Nhật Ký An Cư" />
@@ -12,6 +13,12 @@
     <title>Nhật Ký An Cư</title>
     <style id="expo-reset">
       html, body { height: 100%; }
+      html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+      /* Bỏ trễ ~300ms chờ "chạm 2 lần để zoom" + bỏ ô xám nháy khi chạm trên điện thoại. */
+      * { -webkit-tap-highlight-color: transparent; }
+      html, body, #root { touch-action: manipulation; }
+      /* Máy cảm ứng: chữ trong ô nhập tối thiểu 16px — trình duyệt nào bỏ qua maximum-scale cũng không tự zoom. */
+      @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
       body { overflow: hidden; }
       /* Mở trên máy tính thì giữ khung điện thoại ở giữa. */
       body { background: #E5E7EB; }

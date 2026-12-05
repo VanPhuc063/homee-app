@@ -118,24 +118,24 @@ export default function Defects() {
             {((canFix && d.status === 'OPEN') || (canClose && d.status === 'FIXED')) && (
             <View style={styles.actions}>
               {canFix && d.status === 'OPEN' && (
-                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
-                  style={[styles.actionBtn, { backgroundColor: colors.warning }]}
+                <TouchableOpacity disabled={updateStatus.isPending} hitSlop={CHIP_HIT_SLOP}
+                  style={[updateStatus.isPending && { opacity: 0.5 }, styles.actionBtn, { backgroundColor: colors.warning }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'FIXED' })}
                 >
                   <Text style={styles.actionText}>Đã sửa xong</Text>
                 </TouchableOpacity>
               )}
               {canClose && d.status === 'FIXED' && (
-                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
-                  style={[styles.actionBtn, { backgroundColor: colors.success }]}
+                <TouchableOpacity disabled={updateStatus.isPending} hitSlop={CHIP_HIT_SLOP}
+                  style={[updateStatus.isPending && { opacity: 0.5 }, styles.actionBtn, { backgroundColor: colors.success }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'CLOSED' })}
                 >
                   <Text style={styles.actionText}>Xác nhận & đóng</Text>
                 </TouchableOpacity>
               )}
               {canClose && d.status === 'FIXED' && (
-                <TouchableOpacity hitSlop={CHIP_HIT_SLOP}
-                  style={[styles.actionBtn, { backgroundColor: colors.danger }]}
+                <TouchableOpacity disabled={updateStatus.isPending} hitSlop={CHIP_HIT_SLOP}
+                  style={[updateStatus.isPending && { opacity: 0.5 }, styles.actionBtn, { backgroundColor: colors.danger }]}
                   onPress={() => updateStatus.mutate({ id: d.id, status: 'OPEN' })}
                 >
                   <Text style={styles.actionText}>Chưa đạt, mở lại</Text>

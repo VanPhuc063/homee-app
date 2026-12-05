@@ -380,8 +380,8 @@ function PhasePlanCard({
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             {canRemovePhase && (
-              <TouchableOpacity
-                style={styles.removePhaseBtn}
+              <TouchableOpacity disabled={removePhase.isPending}
+                style={[styles.removePhaseBtn, removePhase.isPending && { opacity: 0.5 }]}
                 hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 accessibilityRole="button"
                 accessibilityLabel={canEdit ? 'Xoá hạng mục' : 'Đề xuất xoá hạng mục'}
@@ -455,8 +455,8 @@ function PhasePlanCard({
                   </TouchableOpacity>
                 )}
                 {canRemoveStep && (
-                  <TouchableOpacity
-                    style={styles.removeStepBtn}
+                  <TouchableOpacity disabled={removeStep.isPending}
+                    style={[styles.removeStepBtn, removeStep.isPending && { opacity: 0.5 }]}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     onPress={() =>
                       Alert.alert(
@@ -851,8 +851,8 @@ export default function PlanEditor() {
                       onChangeText={(v) => setRejectNotes((prev) => ({ ...prev, [req.id]: v }))}
                     />
                     <View style={[styles.row, { marginTop: 8 }]}>
-                      <TouchableOpacity
-                        style={[styles.decideBtn, { backgroundColor: colors.success }]}
+                      <TouchableOpacity disabled={decideChange.isPending}
+                        style={[decideChange.isPending && { opacity: 0.5 }, styles.decideBtn, { backgroundColor: colors.success }]}
                         onPress={() => decideChange.mutate({ id: req.id, decision: 'APPROVED' })}
                       >
                         <Text style={styles.decideBtnText}>Duyệt</Text>

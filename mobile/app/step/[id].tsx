@@ -25,7 +25,7 @@ import { compressIfVideo } from '@/offline/compress';
 import { enqueueEvidence, isNetworkError, runOrQueue, usePendingUploads } from '@/offline/uploadQueue';
 import { mediaOpenUrl, mediaThumbUrl } from '@/media';
 import { useAuth } from '@/store/auth';
-import { colors, roleColor, roleLabel, stepStatusMeta, CHIP_HIT_SLOP } from '@/theme';
+import { colors, roleColor, roleLabel, stepStatusMeta, CHIP_HIT_SLOP, HIT_SLOP } from '@/theme';
 import type { AiStepReview, CommentT, Evidence, Project, Step } from '@/types';
 
 const initials = (name: string) =>
@@ -312,8 +312,16 @@ export default function StepDetail() {
       <StepAiPanel stepId={step.id} projectId={project?.id} hasPhotos={photoEvidences.length > 0} stepName={step.name} />
 
       {canSubmit && (
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => submitStep.mutate()}>
-          <Text style={styles.primaryBtnText}>Gửi báo cáo cho giám sát</Text>
+        <TouchableOpacity
+          style={[styles.primaryBtn, submitStep.isPending && { opacity: 0.6 }]}
+          disabled={submitStep.isPending}
+          onPress={() => submitStep.mutate()}
+        >
+          {submitStep.isPending ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.primaryBtnText}>Gửi báo cáo cho giám sát</Text>
+          )}
         </TouchableOpacity>
       )}
 
@@ -409,8 +417,16 @@ export default function StepDetail() {
           onChangeText={setComment}
           multiline
         />
-        <TouchableOpacity disabled={!comment.trim()} onPress={() => addComment.mutate({ body: comment.trim() })}>
-          <Feather name="send" size={16} color={comment.trim() ? colors.primary : colors.textMuted} />
+        <TouchableOpacity
+          disabled={!comment.trim() || addComment.isPending}
+          hitSlop={HIT_SLOP}
+          onPress={() => addComment.mutate({ body: comment.trim() })}
+        >
+          {addComment.isPending && !addComment.variables?.evidenceId ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Feather name="send" size={16} color={comment.trim() ? colors.primary : colors.textMuted} />
+          )}
         </TouchableOpacity>
       </View>
 

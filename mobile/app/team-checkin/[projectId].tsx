@@ -189,7 +189,7 @@ export default function TeamCheckin() {
                     trackColor={{ false: colors.border, true: colors.success }}
                     thumbColor="#fff"
                   />
-                  <TouchableOpacity onPress={() => removeWorker.mutate(w.id)} hitSlop={8}>
+                  <TouchableOpacity style={removeWorker.isPending ? { opacity: 0.5 } : undefined} disabled={removeWorker.isPending} onPress={() => removeWorker.mutate(w.id)} hitSlop={8}>
                     <Feather name="trash-2" size={16} color={colors.danger} />
                   </TouchableOpacity>
                 </View>
