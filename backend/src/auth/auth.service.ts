@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { AffiliateService } from '../affiliate/affiliate.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizePhone, phoneVariants } from '../common/phone';
@@ -9,6 +10,17 @@ import { sendOtp } from './otp-sender';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const PASSWORD_SALT_ROUNDS = 10;
+const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** Giữ tối đa N phiên gần nhất / user — thiết bị cũ quá số này bị đăng xuất, tránh bảng phình. */
+const MAX_SESSIONS_PER_USER = 10;
+
+/** SHA-256 hex của TOÀN BỘ token. Không dùng bcrypt: bcrypt chỉ đọc 72 byte đầu, mà 72 byte đầu
+ *  của refresh JWT (header + `{"sub":"<userId>"`) giống hệt nhau giữa mọi token của cùng user. */
+const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
+const sameHash = (a: string, b: string) =>
+  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+type RefreshPayload = { sub: string; sid?: string; iat?: number; exp?: number };
 
 @Injectable()
 export class AuthService {
@@ -66,15 +78,8 @@ export class AuthService {
     ) {
       throw new UnauthorizedException('OTP không đúng hoặc đã hết hạn');
     }
-    const tokens = await this.issueTokens(user.id, user.phone);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        otpCode: null,
-        otpExpiresAt: null,
-        refreshTokenHash: await bcrypt.hash(tokens.refreshToken, 10),
-      },
-    });
+    await this.prisma.user.update({ where: { id: user.id }, data: { otpCode: null, otpExpiresAt: null } });
+    const tokens = await this.startSession(user.id, user.phone);
     return { user: { id: user.id, phone: user.phone, name: user.name }, ...tokens };
   }
 
@@ -140,11 +145,7 @@ export class AuthService {
         });
     await this.affiliate.maybeAttachReferral(user.id, dto.referralCode);
 
-    const tokens = await this.issueTokens(user.id, user.phone);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refreshTokenHash: await bcrypt.hash(tokens.refreshToken, PASSWORD_SALT_ROUNDS) },
-    });
+    const tokens = await this.startSession(user.id, user.phone);
     return { user: { id: user.id, name: user.name, email: user.email, phone: user.phone }, ...tokens };
   }
 
@@ -161,39 +162,113 @@ export class AuthService {
           : 'Email/SĐT hoặc mật khẩu không đúng',
       );
     }
-    const tokens = await this.issueTokens(user.id, user.phone);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refreshTokenHash: await bcrypt.hash(tokens.refreshToken, PASSWORD_SALT_ROUNDS) },
-    });
+    const tokens = await this.startSession(user.id, user.phone);
     return { user: { id: user.id, name: user.name, email: user.email, phone: user.phone }, ...tokens };
   }
 
-  async refresh(userId: string, refreshToken: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.refreshTokenHash || !(await bcrypt.compare(refreshToken, user.refreshTokenHash))) {
+  /**
+   * Đổi refresh token lấy cặp token mới (xoay vòng). Token đã dùng rồi → 401, kể cả khi chữ ký JWT
+   * còn hạn. Mỗi phiên (`sid`) xoay độc lập nên điện thoại và trang admin cùng 1 tài khoản không
+   * đăng xuất lẫn nhau.
+   */
+  async refresh(refreshToken: string) {
+    const payload = await this.verifyRefreshToken(refreshToken);
+    if (!payload.sid) return this.upgradeLegacySession(payload, refreshToken);
+
+    const session = await this.prisma.authSession.findUnique({ where: { id: payload.sid } });
+    if (!session || session.userId !== payload.sub || session.expiresAt < new Date()) {
       throw new UnauthorizedException();
     }
-    const tokens = await this.issueTokens(user.id, user.phone);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refreshTokenHash: await bcrypt.hash(tokens.refreshToken, 10) },
+    const oldHash = sha256(refreshToken);
+    if (!sameHash(oldHash, session.tokenHash)) throw new UnauthorizedException();
+
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, phone: true } });
+    if (!user) throw new UnauthorizedException();
+    const tokens = await this.issueTokens(user.id, user.phone, session.id);
+    const newHash = sha256(tokens.refreshToken);
+    // Điều kiện tokenHash = oldHash: 2 request refresh cùng lúc với cùng 1 token thì chỉ 1 cái thắng.
+    const { count } = await this.prisma.authSession.updateMany({
+      where: { id: session.id, tokenHash: oldHash },
+      data: { tokenHash: newHash, expiresAt: new Date(Date.now() + REFRESH_TTL_MS), lastUsedAt: new Date() },
     });
+    if (!count) throw new UnauthorizedException();
+    await this.prisma.user.update({ where: { id: user.id }, data: { refreshTokenHash: newHash } });
     return tokens;
   }
 
-  private async issueTokens(sub: string, phone: string | null) {
+  /**
+   * Refresh token phát trước khi có AuthSession (không có `sid`, hash bcrypt vô dụng ở
+   * User.refreshTokenHash). Cho đổi MỖI token cũ đúng 1 lần sang 1 phiên mới để người đang đăng
+   * nhập không bị đá ra hàng loạt — `legacyTokenHash` unique chặn dùng lại. Token cũ tự hết hạn sau
+   * tối đa 30 ngày nên nhánh này tự hết tác dụng.
+   */
+  private async upgradeLegacySession(payload: RefreshPayload, refreshToken: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, phone: true, refreshTokenHash: true },
+    });
+    // refreshTokenHash null = admin đã chủ động đăng xuất (gộp tài khoản) → không cho đổi.
+    if (!user?.refreshTokenHash) throw new UnauthorizedException();
+    const legacyTokenHash = sha256(refreshToken);
+    const sessionId = randomUUID();
+    const tokens = await this.issueTokens(user.id, user.phone, sessionId);
+    const tokenHash = sha256(tokens.refreshToken);
+    try {
+      await this.prisma.authSession.create({
+        data: { id: sessionId, userId: user.id, tokenHash, legacyTokenHash, expiresAt: new Date(Date.now() + REFRESH_TTL_MS) },
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') throw new UnauthorizedException();
+      throw e;
+    }
+    await this.prisma.user.update({ where: { id: user.id }, data: { refreshTokenHash: tokenHash } });
+    await this.pruneSessions(user.id);
+    return tokens;
+  }
+
+  /** Đăng nhập thành công (mật khẩu / OTP / đăng ký) → tạo 1 phiên mới, không đụng phiên khác. */
+  private async startSession(userId: string, phone: string | null) {
+    const sessionId = randomUUID();
+    const tokens = await this.issueTokens(userId, phone, sessionId);
+    const tokenHash = sha256(tokens.refreshToken);
+    await this.prisma.authSession.create({
+      data: { id: sessionId, userId, tokenHash, expiresAt: new Date(Date.now() + REFRESH_TTL_MS) },
+    });
+    // Vẫn ghi User.refreshTokenHash: AccountMergeService/register dùng nó làm tín hiệu "đã từng đăng nhập".
+    await this.prisma.user.update({ where: { id: userId }, data: { refreshTokenHash: tokenHash } });
+    await this.pruneSessions(userId);
+    return tokens;
+  }
+
+  /** Xoá phiên hết hạn và phiên cũ vượt MAX_SESSIONS_PER_USER. */
+  private async pruneSessions(userId: string) {
+    await this.prisma.authSession.deleteMany({ where: { userId, expiresAt: { lt: new Date() } } });
+    const stale = await this.prisma.authSession.findMany({
+      where: { userId },
+      orderBy: { lastUsedAt: 'desc' },
+      skip: MAX_SESSIONS_PER_USER,
+      select: { id: true },
+    });
+    if (stale.length) await this.prisma.authSession.deleteMany({ where: { id: { in: stale.map((x) => x.id) } } });
+  }
+
+  private async issueTokens(sub: string, phone: string | null, sid: string) {
     const accessToken = await this.jwt.signAsync({ sub, phone: phone ?? undefined });
     const refreshToken = await this.jwt.signAsync(
-      { sub, typ: 'refresh' },
+      // jti ngẫu nhiên: 2 token phát trong cùng 1 giây (cùng iat) vẫn khác nhau.
+      { sub, sid, typ: 'refresh', jti: randomUUID() },
       { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '30d' },
     );
     return { accessToken, refreshToken };
   }
 
-  async verifyRefreshToken(token: string): Promise<{ sub: string }> {
+  private async verifyRefreshToken(token: string): Promise<RefreshPayload> {
     try {
-      return await this.jwt.verifyAsync(token, { secret: process.env.JWT_REFRESH_SECRET });
+      const payload = await this.jwt.verifyAsync<RefreshPayload & { typ?: string }>(token, {
+        secret: process.env.JWT_REFRESH_SECRET,
+      });
+      if (payload.typ !== 'refresh' || !payload.sub) throw new Error('not a refresh token');
+      return payload;
     } catch {
       throw new UnauthorizedException();
     }

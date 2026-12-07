@@ -80,7 +80,6 @@ export class AuthController {
 
   @Post('refresh')
   async refresh(@Body() dto: RefreshDto) {
-    const payload = await this.auth.verifyRefreshToken(dto.refreshToken);
-    return this.auth.refresh(payload.sub, dto.refreshToken);
+    return this.auth.refresh(dto.refreshToken);
   }
 }

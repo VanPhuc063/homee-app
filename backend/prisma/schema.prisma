@@ -220,6 +220,7 @@ model User {
   materialLogsReported  MaterialLog[]          @relation("materialLogReporter")
   materialDayNotesSent  MaterialDayNote[]      @relation("materialDayNoteAuthor")
   subscriptions         Subscription[]
+  authSessions          AuthSession[]
   /// Mã giới thiệu riêng của MỌI user, tự sinh lúc tạo tài khoản (xem AuthService.requestOtp) —
   /// không có khái niệm "founder"/CTV cần duyệt, ai cũng giới thiệu được ngay từ đầu.
   referralCode          String                 @unique
@@ -1329,4 +1330,24 @@ model PromoRedemption {
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([promoId, userId])
+}
+
+/// Một phiên đăng nhập (1 thiết bị/1 trình duyệt) — refresh JWT mang `sid` = id phiên. Mỗi lần
+/// refresh xoay token và ghi đè `tokenHash` (SHA-256 của token, KHÔNG dùng bcrypt vì bcrypt chỉ đọc
+/// 72 byte đầu, trùng nhau giữa mọi JWT của cùng user). Nhiều phiên song song → app điện thoại và
+/// trang admin dùng chung 1 tài khoản không đá nhau. `User.refreshTokenHash` vẫn giữ làm tín hiệu
+/// "đã từng đăng nhập" (xem AccountMergeService / AuthService.register).
+model AuthSession {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash       String
+  /// SHA-256 của refresh token kiểu cũ (không có `sid`) đã được đổi sang phiên này — unique để mỗi
+  /// token cũ chỉ đổi được 1 lần. Null với phiên tạo mới.
+  legacyTokenHash String?  @unique
+  expiresAt       DateTime
+  createdAt       DateTime @default(now())
+  lastUsedAt      DateTime @default(now())
+
+  @@index([userId])
 }

@@ -1,8 +1,8 @@
 import { ADMIN_LOGO_DATA_URI } from './admin-logo';
 
 /**
- * Trang admin 1 file — không build tool, không thư viện. Token lưu sessionStorage (tự mất khi đóng
- * tab). Mọi nội dung từ server đều được escape (esc) trước khi chèn vào HTML.
+ * Trang admin 1 file — không build tool, không thư viện. Phiên đăng nhập lưu localStorage (access +
+ * refresh token, tự gia hạn khi access token hết hạn — giữ đăng nhập tới 30 ngày). Mọi nội dung từ server đều được escape (esc) trước khi chèn vào HTML.
  *
  * Bố cục: sidebar trái (thu thành drawer trên điện thoại) + vùng nội dung có tiêu đề trang. Các
  * mục quản lý nội dung (Bài viết/Sản phẩm/Quảng cáo) chia 2 cột: danh sách + form thêm/sửa.
@@ -279,7 +279,28 @@ const initials = (s) => {
   return (words.slice(-2).map((w) => w[0]).join('') || '?').toUpperCase();
 };
 const $ = (id) => document.getElementById(id);
-let token = sessionStorage.getItem('adminToken');
+// Giữ đăng nhập: lưu cả refresh token (30 ngày) trong localStorage — access token chỉ sống 30 phút,
+// hết hạn thì tự xin token mới rồi gửi lại yêu cầu, không bắt đăng nhập lại. Đóng trình duyệt mở lại vẫn còn phiên.
+const LS = window.localStorage;
+for (const k of ['adminToken', 'adminEmail']) { const v = sessionStorage.getItem(k); if (v && !LS.getItem(k)) LS.setItem(k, v); sessionStorage.removeItem(k); }
+let token = LS.getItem('adminToken');
+let refreshing = null;
+function saveSession(r) {
+  token = r.accessToken; LS.setItem('adminToken', token);
+  if (r.refreshToken) LS.setItem('adminRefresh', r.refreshToken);
+}
+// Nhiều yêu cầu cùng gặp 401 thì chỉ xin token mới 1 lần.
+function refreshToken() {
+  const rt = LS.getItem('adminRefresh');
+  if (!rt) return Promise.resolve(false);
+  if (!refreshing) {
+    refreshing = fetch('/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }) })
+      .then(async (r) => { if (!r.ok) return false; saveSession(await r.json()); return true; })
+      .catch(() => false)
+      .finally(() => { setTimeout(() => { refreshing = null; }, 0); });
+  }
+  return refreshing;
+}
 let state = { tab: 'withdrawals', editTip: null, editProduct: null, editAd: null, ads: [], users: [], tips: [], products: [], loaded: {}, pending: 0, recent: [], openId: null, mergeFor: null, mergeResults: [], mergeQ: '' };
 
 const friendlyError = (msg) => /failed to fetch|networkerror|load failed/i.test(msg || '') ? 'Không kết nối được máy chủ — kiểm tra mạng rồi thử lại.' : msg;
@@ -289,13 +310,17 @@ function toast(t, kind) {
   clearTimeout(m._t); m._t = setTimeout(() => (m.className = kind || ''), 3200);
 }
 
-async function api(path, opts = {}) {
+async function api(path, opts = {}, retried) {
   const res = await fetch(path, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401) { logout(); throw new Error('Phiên đăng nhập hết hạn'); }
+  // 401 = token hết hạn, yêu cầu chưa được xử lý → xin token mới rồi gửi lại 1 lần (an toàn cả với POST).
+  if (res.status === 401 && path !== '/auth/login') {
+    if (!retried && await refreshToken()) return api(path, opts, true);
+    logout(); throw new Error('Phiên đăng nhập hết hạn, vui lòng đăng nhập lại');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(Array.isArray(data.message) ? data.message.join(', ') : data.message || ('Lỗi ' + res.status));
   return data;
@@ -331,21 +356,21 @@ async function login() {
   await busy($('loginBtn'), async () => {
     try {
       const r = await api('/auth/login', { method: 'POST', body: { identifier: $('em').value.trim(), password: $('pw').value } });
-      token = r.accessToken; sessionStorage.setItem('adminToken', token);
-      sessionStorage.setItem('adminEmail', (r.user && r.user.email) || $('em').value.trim());
+      saveSession(r);
+      LS.setItem('adminEmail', (r.user && r.user.email) || $('em').value.trim());
       await api('/admin/me');
       await start();
-    } catch (e) { token = null; sessionStorage.removeItem('adminToken'); toast(e.message, 'err'); }
+    } catch (e) { token = null; LS.removeItem('adminToken'); LS.removeItem('adminRefresh'); toast(e.message, 'err'); }
   }, 'Đang đăng nhập…');
 }
 function logout() {
-  token = null; state.loaded = {}; sessionStorage.removeItem('adminToken');
+  token = null; state.loaded = {}; LS.removeItem('adminToken'); LS.removeItem('adminRefresh');
   $('app').style.display = 'none'; $('login').style.display = 'flex';
 }
 async function start() {
   try { await api('/admin/me'); } catch (e) { return logout(); }
   $('login').style.display = 'none'; $('app').style.display = 'block';
-  const email = sessionStorage.getItem('adminEmail') || 'Quản trị viên';
+  const email = LS.getItem('adminEmail') || 'Quản trị viên';
   $('meEmail').textContent = email; $('meAvatar').textContent = initials(email.split('@')[0]);
   renderNav(); applyRoute(); refreshPending();
 }

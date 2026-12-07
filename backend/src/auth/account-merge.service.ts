@@ -103,6 +103,11 @@ export class AccountMergeService {
           ...(opts.allowPasswordSetup && !(keep.passwordHash ?? drop.passwordHash) ? { refreshTokenHash: null } : {}),
         },
       });
+      // Đăng xuất luôn mọi phiên của keep cho khớp refreshTokenHash = null ở trên (phiên của drop
+      // tự xoá theo cascade khi xoá user).
+      if (opts.allowPasswordSetup && !(keep.passwordHash ?? drop.passwordHash)) {
+        await tx.authSession.deleteMany({ where: { userId: keepId } });
+      }
       await tx.user.delete({ where: { id: dropId } });
       return { keptUserId: keepId, removedUserId: dropId, moved };
     }, { timeout: 30_000 });
