@@ -13,6 +13,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/api/client';
@@ -32,6 +33,9 @@ const fmtTime = (iso: string) =>
  */
 export function ProjectChat({ projectId }: { projectId: string }) {
   const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
+  // Khung chat cố định: cao tối đa 440, nhưng không bao giờ vượt chiều cao màn hình (máy nhỏ/xoay ngang).
+  const windowH = Math.max(280, Math.min(440, winH - insets.top - insets.bottom - 96));
   const user = useAuth((s) => s.user);
   const qc = useQueryClient();
   const { chat } = useGlobalSearchParams<{ chat?: string }>();
@@ -92,13 +96,16 @@ export function ProjectChat({ projectId }: { projectId: string }) {
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        {/* Web: Modal render ra ngoài #root (cột app rộng tối đa 480px) nên phải tự giới hạn lại
+            đúng cột đó — nếu không khung chat bám mép phải cửa sổ trình duyệt và bị lệch/cắt. */}
+        <View style={styles.frame} pointerEvents="box-none">
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={[styles.windowWrap, { bottom: insets.bottom + 16 }]}
           pointerEvents="box-none"
         >
-          <View style={styles.window}>
+          <View style={[styles.window, { height: windowH }]}>
             <View style={styles.header}>
               <Feather name="message-circle" size={16} color={colors.primary} />
               <Text style={styles.headerTitle}>Chat dự án</Text>
@@ -157,6 +164,7 @@ export function ProjectChat({ projectId }: { projectId: string }) {
             </View>
           </View>
         </KeyboardAvoidingView>
+        </View>
       </Modal>
     </>
   );
@@ -192,11 +200,14 @@ const styles = StyleSheet.create({
   },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.15)' },
+  frame: {
+    ...StyleSheet.absoluteFillObject,
+    ...(Platform.OS === 'web' ? { width: '100%', maxWidth: 480, marginHorizontal: 'auto' } : null),
+  },
   windowWrap: { position: 'absolute', right: 12, left: 12, alignItems: 'flex-end' },
   window: {
     width: '100%',
     maxWidth: 380,
-    height: 440,
     backgroundColor: '#fff',
     borderRadius: 16,
     overflow: 'hidden',

@@ -5,6 +5,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { api } from '@/api/client';
 import { Feather } from '@/components/Feather';
 import { useAuth } from '@/store/auth';
+import { goBack } from '@/navigation/BackButton';
 import { colors, HIT_SLOP } from '@/theme';
 import type { DailyLogData, DailyLogStep, Project } from '@/types';
 
@@ -83,7 +84,7 @@ export default function DailyLogPhaseScreen() {
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <TouchableOpacity hitSlop={HIT_SLOP} style={styles.backRow} onPress={() => router.back()}>
+      <TouchableOpacity hitSlop={HIT_SLOP} style={styles.backRow} onPress={() => goBack(router, projectId ? `/project/${projectId}/daily-log` : '/')}>
         <Feather name="chevron-left" size={16} color={colors.primary} />
         <Text style={styles.backText}>Nhật ký ngày</Text>
       </TouchableOpacity>

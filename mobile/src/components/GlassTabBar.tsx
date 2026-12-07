@@ -155,14 +155,14 @@ export function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProp
         colors={[glass.glowLeft, 'transparent']}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
-        style={[styles.glow, { left: -20 }]}
+        style={[styles.glow, { left: 0 }]}
         pointerEvents="none"
       />
       <LinearGradient
         colors={['transparent', glass.glowRight]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
-        style={[styles.glow, { right: -20 }]}
+        style={[styles.glow, { right: 0 }]}
         pointerEvents="none"
       />
       {/* Làm mờ mép trên của đốm sáng vào nền màn hình — tránh viền cứng. */}

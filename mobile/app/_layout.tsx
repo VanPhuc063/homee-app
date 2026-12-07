@@ -4,12 +4,11 @@ import 'react-native-gesture-handler';
 import '@/polyfills';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { BackButton, fallbackFor } from '@/navigation/BackButton';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { TouchableOpacity } from 'react-native';
-import { Feather } from '@/components/Feather';
 import { GlobalBusyBar } from '@/components/GlobalBusyBar';
 import { InvitePopup } from '@/components/InvitePopup';
 import { registerPushToken } from '@/notifications';
@@ -75,27 +74,19 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 function RootStack() {
-  const router = useRouter();
   return (
     <Stack
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerTintColor: colors.primary,
         headerTitleStyle: { fontWeight: '700' },
         contentStyle: { backgroundColor: colors.bg },
-        // Nút back "minimal" mặc định của native-stack có bug trên Android: hiện icon nhưng
-        // không nhận tap (react-native-screens). Tự vẽ headerLeft bằng router.back() để né,
-        // giống cách app/project/[id]/_layout.tsx đã làm cho Tabs.
-        headerLeft: ({ canGoBack }) =>
-          canGoBack ? (
-            <TouchableOpacity
-              onPress={() => router.back()}
-              hitSlop={12}
-              style={{ paddingHorizontal: 12, paddingVertical: 4 }}
-            >
-              <Feather name="chevron-left" size={26} color={colors.primary} />
-            </TouchableOpacity>
-          ) : null,
-      }}
+        // Tự vẽ nút back (nút "minimal" của native-stack không nhận tap trên Android) và LUÔN hiện:
+        // mở thẳng link / tải lại trang web / bấm thông báo thì không có lịch sử — khi đó về màn
+        // phù hợp (dự án, Gói…) thay vì mất nút quay về. Xem src/navigation/BackButton.tsx.
+        headerLeft: () => (
+          <BackButton fallback={fallbackFor(route.name, route.params as Record<string, unknown> | undefined)} />
+        ),
+      })}
     >
       <Stack.Screen name="login" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -106,6 +97,7 @@ function RootStack() {
           tránh 2 header chồng nhau. */}
       <Stack.Screen name="project/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="step/[id]" options={{ title: 'Chi tiết bước' }} />
+      <Stack.Screen name="photo/[id]" options={{ title: 'Ảnh báo cáo', headerShown: false }} />
       <Stack.Screen name="payments/[projectId]" options={{ title: 'Thanh toán & phát sinh' }} />
       <Stack.Screen name="defects/[projectId]" options={{ title: 'Lỗi & khiếu nại' }} />
       <Stack.Screen name="plan/[projectId]" options={{ title: 'Kế hoạch thi công' }} />
@@ -128,7 +120,7 @@ function RootStack() {
       <Stack.Screen name="subscription/contractor" options={{ title: 'Bảng giá Nhà thầu' }} />
       <Stack.Screen name="subscription/ai" options={{ title: 'AI Premium' }} />
       <Stack.Screen name="subscription/checkout" options={{ title: 'Thanh toán' }} />
-      <Stack.Screen name="subscription/success" options={{ title: 'Thanh toán thành công', headerBackVisible: false }} />
+      <Stack.Screen name="subscription/success" options={{ title: 'Thanh toán thành công', headerBackVisible: false, headerLeft: () => null }} />
       <Stack.Screen name="daily-log-phase/[phaseId]" options={{ title: 'Báo cáo hạng mục' }} />
       <Stack.Screen name="affiliate/index" options={{ title: 'Commission' }} />
       <Stack.Screen name="affiliate/withdraw" options={{ title: 'Rút tiền' }} />

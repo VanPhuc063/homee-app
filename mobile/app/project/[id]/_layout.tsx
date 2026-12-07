@@ -1,10 +1,11 @@
 import { Feather } from '@/components/Feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Tabs, useLocalSearchParams, useRouter } from 'expo-router';
+import { Tabs, useLocalSearchParams } from 'expo-router';
 import { ProjectChat } from '@/chat/ProjectChat';
 import { GlassTabBar } from '@/components/GlassTabBar';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { usePendingUploads } from '@/offline/uploadQueue';
+import { BackButton } from '@/navigation/BackButton';
 import { TrialCostPopup } from '@/subscription/TrialCostPopup';
 import { colors, HEADER_EXTRA_TOP } from '@/theme';
 
@@ -28,7 +29,6 @@ import { colors, HEADER_EXTRA_TOP } from '@/theme';
  */
 export default function ProjectTabsLayout() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const pending = usePendingUploads();
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
@@ -46,15 +46,8 @@ export default function ProjectTabsLayout() {
         // Đẩy tiêu đề xuống + header dày hơn: sát thanh trạng thái thì vùng trên cùng bị mờ trên iOS.
         headerStatusBarHeight: insets.top + HEADER_EXTRA_TOP,
         headerStyle: { backgroundColor: colors.card },
-        headerLeft: () => (
-          <TouchableOpacity
-            onPress={() => router.back()}
-            hitSlop={12}
-            style={{ paddingHorizontal: 12, paddingVertical: 4 }}
-          >
-            <Feather name="chevron-left" size={26} color={colors.primary} />
-          </TouchableOpacity>
-        ),
+        // Không có lịch sử (mở thẳng link / tải lại trang) thì về danh sách công trình.
+        headerLeft: () => <BackButton fallback="/" />,
         sceneStyle: { backgroundColor: colors.bg },
       }}
       tabBar={(props) => <GlassTabBar {...props} />}

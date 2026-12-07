@@ -19,10 +19,11 @@
       html, body, #root { touch-action: manipulation; }
       /* Máy cảm ứng: chữ trong ô nhập tối thiểu 16px — trình duyệt nào bỏ qua maximum-scale cũng không tự zoom. */
       @media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
-      body { overflow: hidden; }
+      /* Khoá chiều ngang: không phần tử nào được đẩy trang trượt sang ngang (làm lệch/cắt khung chat, header…). */
+      html, body { overflow: hidden; overscroll-behavior: none; }
       /* Mở trên máy tính thì giữ khung điện thoại ở giữa. */
       body { background: #E5E7EB; }
-      #root { display: flex; height: 100%; flex: 1; max-width: 480px; margin: 0 auto; background: #F7F8FA; }
+      #root { display: flex; height: 100%; flex: 1; max-width: 480px; margin: 0 auto; background: #F7F8FA; overflow: hidden; }
     </style>
     <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));</script>
   </head>
