@@ -199,6 +199,7 @@ model User {
   createdAt             DateTime               @default(now())
   memberships           ProjectMember[]
   evidences             Evidence[]             @relation("uploader")
+  evidencesReviewed     Evidence[]             @relation("evidenceReviewer")
   approvals             Approval[]             @relation("approver")
   comments              Comment[]              @relation("author")
   projectMessages       ProjectMessage[]       @relation("projectMessageAuthor")
@@ -530,17 +531,42 @@ model Step {
 }
 
 model Evidence {
-  id         String       @id @default(uuid())
-  stepId     String
-  uploaderId String
-  type       EvidenceType
-  objectKey  String
-  thumbKey   String?
-  takenAt    DateTime?
-  createdAt  DateTime     @default(now())
-  step       Step         @relation(fields: [stepId], references: [id], onDelete: Cascade)
-  uploader   User         @relation("uploader", fields: [uploaderId], references: [id])
-  comments   Comment[]
+  id           String          @id @default(uuid())
+  stepId       String
+  uploaderId   String
+  type         EvidenceType
+  objectKey    String
+  thumbKey     String?
+  takenAt      DateTime?
+  createdAt    DateTime        @default(now())
+  /// Ảnh gửi từ đâu — APP (chụp/gửi trong app) hay ZALO (nhóm Zalo công trình, khi có tích hợp).
+  source       EvidenceSource  @default(APP)
+  /// Vị trí trong nhà (VD "Phòng ngủ", "WC T3") — tag thêm ngoài bước, để lọc/nhận ra ảnh nhanh.
+  locationTag  String?
+  /// Đánh giá riêng cho TỪNG ảnh (Đạt / Cần sửa / Chưa đạt) — chủ nhà hoặc giám sát chấm.
+  review       EvidenceReview?
+  reviewedById String?
+  reviewedAt   DateTime?
+  step         Step            @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  uploader     User            @relation("uploader", fields: [uploaderId], references: [id])
+  reviewedBy   User?           @relation("evidenceReviewer", fields: [reviewedById], references: [id])
+  comments     Comment[]       @relation("evidenceComments")
+  /// Bình luận (ghim "cần sửa") mà ảnh này là "ảnh sau khi sửa".
+  fixFor       Comment[]       @relation("fixEvidence")
+  defects      Defect[]
+
+  @@index([stepId, createdAt])
+}
+
+enum EvidenceSource {
+  APP
+  ZALO
+}
+
+enum EvidenceReview {
+  PASSED
+  NEEDS_FIX
+  FAILED
 }
 
 /// Chấm công công trường bằng ảnh — mỗi thầu (chính/phụ) check-in tối đa 1 lần/ngày cho đội của
@@ -601,10 +627,23 @@ model Comment {
   progressPercent Int?
   /// Đạt/Chưa đạt — chỉ giám sát (SUPERVISOR) mới điền, đánh giá kỹ thuật cho lượt báo cáo này.
   qualityDecision ReportQuality?
+  /// Ghim trên ảnh: toạ độ tương đối 0..1 (x từ trái, y từ trên) + số thứ tự ghim trong ảnh đó.
+  pinX            Float?
+  pinY            Float?
+  pinNo           Int?
+  /// Trả lời 1 bình luận khác (chỉ 1 cấp — trả lời của trả lời vẫn gắn vào bình luận gốc).
+  parentId        String?
+  /// Ảnh sau khi sửa cho điểm ghim này (thầu gửi lên) — có ảnh này coi như đã xử lý.
+  fixEvidenceId   String?
+  resolvedAt      DateTime?
   createdAt       DateTime       @default(now())
   step            Step           @relation(fields: [stepId], references: [id], onDelete: Cascade)
-  evidence        Evidence?      @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  evidence        Evidence?      @relation("evidenceComments", fields: [evidenceId], references: [id], onDelete: Cascade)
   author          User           @relation("author", fields: [authorId], references: [id])
+  parent          Comment?       @relation("replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies         Comment[]      @relation("replies")
+  fixEvidence     Evidence?      @relation("fixEvidence", fields: [fixEvidenceId], references: [id], onDelete: SetNull)
+  defect          Defect?
 
   @@index([stepId, createdAt])
 }
@@ -649,9 +688,14 @@ model Defect {
   raisedById String
   title      String
   status     DefectStatus @default(OPEN)
+  /// Lỗi sinh ra từ 1 ghim "cần sửa" trên ảnh báo cáo (xem PhotoReportService.addComment).
+  evidenceId String?
+  commentId  String?      @unique
   createdAt  DateTime     @default(now())
   project    Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   step       Step?        @relation(fields: [stepId], references: [id])
+  evidence   Evidence?    @relation(fields: [evidenceId], references: [id], onDelete: SetNull)
+  comment    Comment?     @relation(fields: [commentId], references: [id], onDelete: SetNull)
   raisedBy   User         @relation("raisedBy", fields: [raisedById], references: [id])
 }
 

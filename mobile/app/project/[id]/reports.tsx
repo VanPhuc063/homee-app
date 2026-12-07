@@ -1,232 +1,378 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useGlobalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
 import { ErrorView, LoadingView } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
-import { isoDay } from '@/components/DayStrip';
 import { mediaThumbUrl } from '@/media';
+import { ReportStepPicker } from '@/reports/ReportStepPicker';
+import {
+  REVIEW_META,
+  SOURCE_META,
+  hhmm,
+  localIso,
+  parseIso,
+  shortDayLabel,
+  stepTitle,
+  weekdayShort,
+  type DayPhoto,
+  type PhotoDay,
+  type PhotoDayCount,
+} from '@/reports/photoTypes';
 import { useAuth } from '@/store/auth';
-import { colors, stepStatusMeta } from '@/theme';
-import type { DailyLogData, Project, ReportFeedItem } from '@/types';
+import { CHIP_HIT_SLOP, colors, roleLabel } from '@/theme';
+import type { Project } from '@/types';
+import { CalendarView } from '../../calendar/[projectId]';
+import ProjectTimeline from './progress';
 
-const WEEKDAY = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
-const dayKey = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
-const time = (iso: string) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-function dayLabel(iso: string) {
-  const d = new Date(iso);
-  const today = new Date();
-  const diff = Math.round((new Date(today.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
-  const name = diff === 0 ? 'Hôm nay' : diff === 1 ? 'Hôm qua' : WEEKDAY[d.getDay()];
-  return `${name}, ${d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}`;
-}
+type Mode = 'daily' | 'calendar' | 'progress';
+const MODES: { key: Mode; label: string }[] = [
+  { key: 'daily', label: 'Hằng ngày' },
+  { key: 'calendar', label: 'Lịch' },
+  { key: 'progress', label: 'Tiến độ' },
+];
 
-/** Báo cáo dạng timeline — mọi báo cáo bước + điểm danh, mới nhất trước, gom theo ngày. */
-export default function ReportTimeline() {
-  const { id } = useGlobalSearchParams<{ id: string }>();
-  const router = useRouter();
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, error, refetch, isRefetching } = useInfiniteQuery({
-    queryKey: ['report-feed', id],
-    queryFn: ({ pageParam }) =>
-      api<{ items: ReportFeedItem[]; nextBefore: string | null }>(
-        `/projects/${id}/report-feed${pageParam ? `?before=${encodeURIComponent(pageParam)}` : ''}`,
-      ),
-    initialPageParam: '',
-    getNextPageParam: (last) => last.nextBefore ?? undefined,
-    enabled: !!id,
-  });
-  const items = data?.pages.flatMap((p) => p.items) ?? [];
-
-  // Nút "Báo cáo bước hôm nay": chọn bước đang làm (hoặc bước mở khác) → vào màn bước để up ảnh/ghi %.
-  const qc = useQueryClient();
+/**
+ * Tab Báo cáo: "Hằng ngày" (nhật ký ảnh theo ngày, gom theo bước/giờ), "Lịch" (lịch thi công) và
+ * "Tiến độ" (danh sách bước) — gộp 3 cách xem công trình vào 1 tab theo đề xuất của giám đốc.
+ */
+export default function ReportsTab() {
+  // Local (không phải Global): khi mở /photo/[id] chồng lên, tab này vẫn mounted — Global sẽ trả id của ảnh.
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const navigation = useNavigation();
   const user = useAuth((s) => s.user);
-  const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<Mode>('daily');
   const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
-  const myRole = projects?.find((p) => p.id === id)?.members.find((m) => m.userId === user?.id)?.role;
-  const isContractor = myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR';
-  const today = isoDay(new Date());
-  const { data: log } = useQuery({
-    queryKey: ['daily-log', id, today],
-    queryFn: () => api<DailyLogData>(`/projects/${id}/daily-log?date=${today}`),
-    enabled: !!id && picking,
-  });
-  const pick = useMutation({
-    // Chỉ thầu mới "chọn" bước vào nhật ký ngày; chủ nhà/giám sát vào thẳng màn bước.
-    mutationFn: async (stepId: string) => {
-      if (isContractor) await api(`/steps/${stepId}/daily-log/pick`, { method: 'POST' });
-      return stepId;
-    },
-    onSuccess: (stepId) => {
-      setPicking(false);
-      qc.invalidateQueries({ queryKey: ['daily-log', id] });
-      router.push(`/step/${stepId}`);
-    },
-    onError: (e) => Alert.alert('Lỗi', (e as Error).message),
-  });
-  const choices = [
-    ...(log?.steps.filter((s) => s.status !== 'APPROVED').map((s) => ({ ...s, active: true })) ?? []),
-    ...(log?.pickableSteps.map((s) => ({ ...s, active: false })) ?? []),
-  ];
+  const project = projects?.find((p) => p.id === id);
+  const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerTitle: () => (
+        <View>
+          <Text style={styles.hTitle}>Báo cáo</Text>
+          {!!project && (
+            <Text style={styles.hSub} numberOfLines={1}>
+              {project.name}
+            </Text>
+          )}
+        </View>
+      ),
+      headerRight: () =>
+        myRole ? (
+          <View style={styles.roleChip}>
+            <Text style={styles.roleChipText}>{roleLabel[myRole] ?? myRole}</Text>
+          </View>
+        ) : null,
+    });
+  }, [navigation, project, myRole]);
 
   return (
-    <FlatList
-      style={styles.container}
-      contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
-      data={items}
-      keyExtractor={(i) => i.kind + i.id}
-      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
-      onEndReached={() => hasNextPage && !isFetchingNextPage && fetchNextPage()}
-      onEndReachedThreshold={0.5}
-      ListHeaderComponent={
-        <>
-        <TouchableOpacity style={styles.reportBtn} onPress={() => setPicking((v) => !v)}>
-          <Feather name={picking ? 'x' : 'plus'} size={18} color="#fff" />
-          <Text style={styles.reportBtnText}>{picking ? 'Đóng' : 'Báo cáo bước hôm nay'}</Text>
+    <View style={styles.container}>
+      <View style={styles.segmentWrap}>
+        <View style={styles.segment}>
+          {MODES.map((m) => (
+            <TouchableOpacity
+              key={m.key}
+              style={[styles.segBtn, mode === m.key && styles.segBtnOn]}
+              onPress={() => setMode(m.key)}
+              hitSlop={CHIP_HIT_SLOP}
+            >
+              <Text style={[styles.segText, mode === m.key && styles.segTextOn]}>{m.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+      <View style={{ flex: 1 }}>
+        {mode === 'daily' && !!id && (
+          <DailyPhotos projectId={id} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
+        )}
+        {mode === 'calendar' && !!id && <CalendarView projectId={id} />}
+        {mode === 'progress' && <ProjectTimeline />}
+      </View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/** 7 ngày kết thúc ở `endIso` — mặc định là hôm nay, để luôn thấy được cả tuần vừa qua. */
+function weekEnding(endIso: string) {
+  const e = parseIso(endIso);
+  return Array.from({ length: 7 }, (_, i) => new Date(e.getFullYear(), e.getMonth(), e.getDate() - 6 + i));
+}
+
+interface Group {
+  key: string;
+  title: string;
+  subtitle?: string;
+  uploaders: string[];
+  items: DayPhoto[];
+}
+
+function groupByStep(items: DayPhoto[]): Group[] {
+  const map = new Map<string, Group>();
+  for (const it of items) {
+    const key = `${it.step.phaseCode}|${it.step.floorLabel ?? ''}`;
+    const g = map.get(key) ?? { key, title: stepTitle(it.step), uploaders: [], items: [] };
+    g.items.push(it);
+    if (!g.uploaders.includes(it.uploader.name)) g.uploaders.push(it.uploader.name);
+    map.set(key, g);
+  }
+  // Bước có ảnh mới nhất lên trước
+  return [...map.values()].sort((a, b) => b.items[b.items.length - 1].createdAt.localeCompare(a.items[a.items.length - 1].createdAt));
+}
+
+function groupByHour(items: DayPhoto[]): Group[] {
+  const map = new Map<number, Group>();
+  for (const it of items) {
+    const h = new Date(it.createdAt).getHours();
+    const g = map.get(h) ?? {
+      key: String(h),
+      title: `${String(h).padStart(2, '0')}:00 – ${String(h + 1).padStart(2, '0')}:00`,
+      uploaders: [],
+      items: [],
+    };
+    g.items.push(it);
+    if (!g.uploaders.includes(it.uploader.name)) g.uploaders.push(it.uploader.name);
+    map.set(h, g);
+  }
+  return [...map.entries()].sort((a, b) => b[0] - a[0]).map(([, g]) => g);
+}
+
+function DailyPhotos({ projectId, isContractor }: { projectId: string; isContractor: boolean }) {
+  const router = useRouter();
+  const todayIso = localIso(new Date());
+  const [date, setDate] = useState(todayIso);
+  const [weekEnd, setWeekEnd] = useState(todayIso);
+  const [groupBy, setGroupBy] = useState<'step' | 'hour'>('step');
+  const [gridW, setGridW] = useState(0);
+
+  const week = useMemo(() => weekEnding(weekEnd), [weekEnd]);
+  const from = localIso(week[0]);
+  const to = localIso(week[6]);
+
+  const countsQ = useQuery({
+    queryKey: ['photo-days', projectId, from, to],
+    queryFn: () => api<PhotoDayCount[]>(`/projects/${projectId}/photo-days?from=${from}&to=${to}`),
+  });
+  const dayQ = useQuery({
+    queryKey: ['photo-day', projectId, date],
+    queryFn: () => api<PhotoDay>(`/projects/${projectId}/photo-day?date=${date}`),
+  });
+  const countOf = (iso: string) => countsQ.data?.find((c) => c.date === iso);
+  const shiftWeek = (days: number) => {
+    const e = parseIso(weekEnd);
+    let next = localIso(new Date(e.getFullYear(), e.getMonth(), e.getDate() + days));
+    if (next > todayIso) next = todayIso;
+    setWeekEnd(next);
+    setDate(next);
+  };
+
+  const groups = dayQ.data ? (groupBy === 'step' ? groupByStep(dayQ.data.items) : groupByHour(dayQ.data.items)) : [];
+  const tile = gridW ? Math.floor((gridW - 8) / 3) : 0;
+
+  return (
+    <ScrollView
+      contentContainerStyle={{ paddingBottom: 120 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={dayQ.isRefetching}
+          onRefresh={() => {
+            dayQ.refetch();
+            countsQ.refetch();
+          }}
+        />
+      }
+    >
+      {/* Dải tuần CN → T7, dưới mỗi ngày là số ảnh */}
+      <View style={styles.weekRow}>
+        <TouchableOpacity onPress={() => shiftWeek(-7)} hitSlop={CHIP_HIT_SLOP} style={styles.weekArrow}>
+          <Feather name="chevron-left" size={18} color={colors.textMuted} />
         </TouchableOpacity>
-        {picking && (
-          <View style={styles.pickBox}>
-            {!log ? (
-              <ActivityIndicator style={{ margin: 12 }} />
-            ) : !choices.length ? (
-              <Text style={styles.empty}>Không có bước nào đang mở.</Text>
-            ) : (
-              choices.map((s) => (
-                <TouchableOpacity
-                  key={s.stepId}
-                  style={styles.pickRow}
-                  disabled={pick.isPending}
-                  onPress={() => (s.active ? (setPicking(false), router.push(`/step/${s.stepId}`)) : pick.mutate(s.stepId))}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.pickCode}>
-                      {s.phaseCode} · {s.phaseName}
-                      {s.active ? ' · đang làm' : ''}
-                    </Text>
-                    <Text style={styles.pickName}>{s.name}</Text>
-                  </View>
-                  <Feather name="chevron-right" size={18} color={colors.primary} />
-                </TouchableOpacity>
-              ))
-            )}
+        {week.map((d) => {
+          const iso = localIso(d);
+          const c = countOf(iso);
+          const on = iso === date;
+          const future = iso > todayIso;
+          return (
+            <TouchableOpacity key={iso} style={styles.dayCol} onPress={() => setDate(iso)} disabled={future}>
+              <Text style={[styles.wd, on && { color: colors.primary }]}>{weekdayShort(d)}</Text>
+              <View style={[styles.dayCircle, on && styles.dayCircleOn, !on && iso === todayIso && styles.dayCircleToday]}>
+                <Text style={[styles.dayNum, on && { color: '#fff' }, future && { color: colors.locked }]}>
+                  {String(d.getDate()).padStart(2, '0')}
+                </Text>
+              </View>
+              <Text style={[styles.dayCount, !!c?.photos && { color: colors.text }]}>
+                {future ? ' ' : c?.photos ? `${c.photos} ảnh` : c?.clips ? `${c.clips} clip` : '—'}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+        <TouchableOpacity
+          onPress={() => shiftWeek(7)}
+          hitSlop={CHIP_HIT_SLOP}
+          style={styles.weekArrow}
+          disabled={localIso(week[6]) >= todayIso}
+        >
+          <Feather name="chevron-right" size={18} color={localIso(week[6]) >= todayIso ? colors.border : colors.textMuted} />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.body}>
+        {isContractor && (
+          <View style={{ marginBottom: 12 }}>
+            <ReportStepPicker projectId={projectId} isContractor={isContractor} />
           </View>
         )}
-        <TouchableOpacity style={styles.todayBtn} onPress={() => router.push(`/project/${id}/daily-log`)}>
-          <Feather name="calendar" size={16} color={colors.primary} />
-          <Text style={styles.todayText}>Báo cáo hôm nay / xem theo ngày</Text>
-          <Feather name="chevron-right" size={16} color={colors.primary} />
-        </TouchableOpacity>
-        </>
-      }
-      ListEmptyComponent={
-        isLoading ? <LoadingView /> : isError ? <ErrorView error={error} onRetry={refetch} /> : <Text style={styles.empty}>Chưa có báo cáo nào.</Text>
-      }
-      ListFooterComponent={isFetchingNextPage ? <ActivityIndicator style={{ marginTop: 8 }} /> : null}
-      renderItem={({ item, index }) => {
-        const newDay = index === 0 || dayKey(items[index - 1].createdAt) !== dayKey(item.createdAt);
-        const isLast = index === items.length - 1 || dayKey(items[index + 1].createdAt) !== dayKey(item.createdAt);
-        const checkin = item.kind === 'CHECKIN';
-        const failed = !checkin && item.qualityDecision === 'FAILED';
-        const dotColor = checkin ? '#2563EB' : failed ? colors.danger : item.qualityDecision === 'PASSED' ? colors.success : colors.primary;
-        return (
-          <View>
-            {newDay && <Text style={styles.day}>{dayLabel(item.createdAt)}</Text>}
-            <View style={styles.row}>
-              <View style={styles.rail}>
-                <View style={[styles.dot, { backgroundColor: dotColor }]} />
-                {!isLast && <View style={styles.line} />}
-              </View>
+
+        <View style={styles.dayLine}>
+          <Text style={styles.dayLineText}>
+            {shortDayLabel(parseIso(date))}
+            {dayQ.data ? ` · ${dayQ.data.photos} ảnh${dayQ.data.clips ? ` · ${dayQ.data.clips} clip` : ''}` : ''}
+          </Text>
+          <View style={styles.toggle}>
+            {(['step', 'hour'] as const).map((g) => (
               <TouchableOpacity
-                style={[styles.card, failed && styles.cardFailed]}
-                activeOpacity={0.8}
-                disabled={checkin}
-                onPress={() => !checkin && router.push(`/step/${item.step.id}`)}
+                key={g}
+                style={[styles.toggleBtn, groupBy === g && styles.toggleBtnOn]}
+                onPress={() => setGroupBy(g)}
+                hitSlop={CHIP_HIT_SLOP}
               >
-                <View style={styles.metaRow}>
-                  <Text style={styles.author} numberOfLines={1}>{item.author.name}</Text>
-                  <Text style={styles.time}>{time(item.createdAt)}</Text>
-                </View>
-                {checkin ? (
-                  <>
-                    <Text style={styles.title}>👷 Điểm danh {item.workerCount} người</Text>
-                    {!!item.note && <Text style={styles.body}>{item.note}</Text>}
-                  </>
-                ) : (
-                  <>
-                    <Text style={styles.step} numberOfLines={2}>
-                      {item.step.phaseCode} · {item.step.name}
-                      {item.step.floorLabel ? ` — ${item.step.floorLabel}` : ''}
-                    </Text>
-                    {!!item.body && <Text style={styles.body}>{item.body}</Text>}
-                    {!!item.evidence && item.evidence.type === 'PHOTO' && (
-                      <Image source={{ uri: mediaThumbUrl(item.evidence.objectKey) }} style={styles.photo} contentFit="cover" />
-                    )}
-                    <View style={styles.tags}>
-                      {item.progressPercent != null && <Text style={styles.pct}>{item.progressPercent}%</Text>}
-                      {item.qualityDecision && (
-                        <Text style={[styles.tag, { color: failed ? colors.danger : colors.success }]}>
-                          {failed ? '✗ Không đạt' : '✓ Đạt'}
-                        </Text>
-                      )}
-                      <Text style={[styles.tag, { color: stepStatusMeta[item.step.status]?.color ?? colors.textMuted }]}>
-                        {stepStatusMeta[item.step.status]?.label ?? item.step.status}
-                      </Text>
-                    </View>
-                  </>
-                )}
+                <Text style={[styles.toggleText, groupBy === g && styles.toggleTextOn]}>{g === 'step' ? 'Theo bước' : 'Theo giờ'}</Text>
               </TouchableOpacity>
-            </View>
+            ))}
           </View>
-        );
-      }}
-    />
+        </View>
+
+        {dayQ.isLoading ? (
+          <LoadingView />
+        ) : dayQ.isError ? (
+          <ErrorView error={dayQ.error} onRetry={dayQ.refetch} />
+        ) : !groups.length ? (
+          <View style={styles.emptyBox}>
+            <Feather name="image" size={28} color={colors.locked} />
+            <Text style={styles.empty}>Ngày này chưa có ảnh báo cáo.</Text>
+          </View>
+        ) : (
+          groups.map((g) => (
+            <View key={g.key} style={styles.card}>
+              <View style={styles.cardHead}>
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  {g.title}
+                </Text>
+                <Text style={styles.cardPeople} numberOfLines={1}>
+                  {g.uploaders.join(' · ')}
+                </Text>
+                <View style={styles.countBadge}>
+                  <Text style={styles.countText}>{g.items.length}</Text>
+                </View>
+              </View>
+              <View style={styles.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
+                {g.items.map((it) => (
+                  <PhotoTile key={it.id} item={it} size={tile} onPress={() => router.push(`/photo/${it.id}`)} />
+                ))}
+              </View>
+            </View>
+          ))
+        )}
+
+        <TouchableOpacity style={styles.logLink} onPress={() => router.push(`/project/${projectId}/daily-log?date=${date}`)}>
+          <Feather name="file-text" size={15} color={colors.primary} />
+          <Text style={styles.logLinkText}>Nhật ký ngày (% tiến độ, đánh giá kỹ thuật)</Text>
+          <Feather name="chevron-right" size={15} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+}
+
+function PhotoTile({ item, size, onPress }: { item: DayPhoto; size: number; onPress: () => void }) {
+  const src = SOURCE_META[item.source];
+  const rev = item.review ? REVIEW_META[item.review] : null;
+  return (
+    <TouchableOpacity activeOpacity={0.85} onPress={onPress} style={[styles.tile, size ? { width: size, height: size } : { width: '32%', aspectRatio: 1 }]}>
+      <Image source={{ uri: mediaThumbUrl(item.thumbKey ?? item.objectKey) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+      <View style={styles.tileShade} />
+      <View style={[styles.srcBadge, { backgroundColor: src.bg }]}>
+        <Text style={styles.badgeText}>{src.label}</Text>
+      </View>
+      {rev && (
+        <View style={[styles.revBadge, { backgroundColor: rev.bg }]}>
+          <Text style={styles.badgeText}>{rev.label}</Text>
+        </View>
+      )}
+      {item.type === 'VIDEO' && (
+        <View style={styles.play}>
+          <Feather name="play" size={16} color="#fff" />
+        </View>
+      )}
+      <Text style={styles.tileTime}>{hhmm(item.takenAt ?? item.createdAt)}</Text>
+      {item.commentCount > 0 && (
+        <View style={styles.cmt}>
+          <Feather name="message-circle" size={10} color={colors.text} />
+          <Text style={styles.cmtText}>{item.commentCount}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  reportBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: 14,
-    borderRadius: 10,
-    backgroundColor: colors.primary,
-    marginBottom: 8,
-  },
-  reportBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  pickBox: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, marginBottom: 8 },
-  pickRow: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  pickCode: { fontSize: 11, color: colors.textMuted, fontWeight: '700' },
-  pickName: { fontSize: 14, color: colors.text, fontWeight: '600', marginTop: 2 },
-  todayBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: colors.primaryLight,
-    marginBottom: 4,
-  },
-  todayText: { flex: 1, color: colors.primary, fontWeight: '700', fontSize: 13 },
-  empty: { textAlign: 'center', color: colors.textMuted, marginTop: 24 },
-  day: { fontSize: 12, fontWeight: '800', color: colors.text, textTransform: 'uppercase', marginTop: 16, marginBottom: 8 },
-  row: { flexDirection: 'row' },
-  rail: { width: 20, alignItems: 'center' },
-  dot: { width: 10, height: 10, borderRadius: 5, marginTop: 14 },
-  line: { flex: 1, width: 2, backgroundColor: colors.border, marginTop: 2 },
-  card: { flex: 1, borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 12, marginBottom: 10, marginLeft: 6 },
-  cardFailed: { borderLeftWidth: 4, borderLeftColor: colors.danger },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  author: { flex: 1, fontSize: 12, fontWeight: '700', color: colors.primary },
-  time: { fontSize: 11, color: colors.textMuted },
-  title: { fontSize: 14, fontWeight: '700', color: colors.text, marginTop: 4 },
-  step: { fontSize: 13, fontWeight: '700', color: colors.text, marginTop: 4 },
-  body: { fontSize: 13, color: colors.text, marginTop: 4, lineHeight: 19 },
-  photo: { height: 160, borderRadius: 8, marginTop: 8, backgroundColor: colors.bg },
-  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
-  pct: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
-  tag: { fontSize: 12, fontWeight: '600' },
+  container: { flex: 1, backgroundColor: colors.bg },
+  hTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
+  hSub: { fontSize: 12, color: colors.textMuted, marginTop: 1, maxWidth: 220 },
+  roleChip: { marginRight: 14, backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  roleChipText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+
+  segmentWrap: { backgroundColor: colors.card, paddingHorizontal: 16, paddingBottom: 10 },
+  segment: { flexDirection: 'row', backgroundColor: '#EEF0F3', borderRadius: 10, padding: 3 },
+  segBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  segBtnOn: { backgroundColor: '#fff', shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segText: { fontSize: 14, fontWeight: '600', color: colors.textMuted },
+  segTextOn: { color: colors.text, fontWeight: '800' },
+
+  weekRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, paddingHorizontal: 4, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  weekArrow: { paddingHorizontal: 2, paddingVertical: 10 },
+  dayCol: { flex: 1, alignItems: 'center' },
+  wd: { fontSize: 11, color: colors.textMuted, fontWeight: '600' },
+  dayCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
+  dayCircleOn: { backgroundColor: colors.primary },
+  dayCircleToday: { borderWidth: 1.5, borderColor: colors.primary },
+  dayNum: { fontSize: 14, fontWeight: '800', color: colors.text },
+  dayCount: { fontSize: 10, color: colors.textMuted, fontWeight: '600' },
+
+  body: { padding: 16 },
+  dayLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8 },
+  dayLineText: { flex: 1, fontSize: 14, fontWeight: '800', color: colors.text },
+  toggle: { flexDirection: 'row', backgroundColor: '#EEF0F3', borderRadius: 8, padding: 2 },
+  toggleBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
+  toggleBtnOn: { backgroundColor: '#fff' },
+  toggleText: { fontSize: 12, fontWeight: '600', color: colors.textMuted },
+  toggleTextOn: { color: colors.text, fontWeight: '800' },
+
+  card: { backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 12, marginBottom: 12 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  cardTitle: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: colors.text },
+  cardPeople: { flex: 1, textAlign: 'right', fontSize: 11, color: colors.textMuted },
+  countBadge: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  countText: { fontSize: 11, fontWeight: '800', color: colors.primary },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+
+  tile: { borderRadius: 8, overflow: 'hidden', backgroundColor: '#D1D5DB' },
+  tileShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 26, backgroundColor: 'rgba(0,0,0,0.28)' },
+  srcBadge: { position: 'absolute', top: 4, left: 4, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1 },
+  revBadge: { position: 'absolute', top: 4, right: 4, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1 },
+  badgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  play: { position: 'absolute', top: '50%', left: '50%', marginLeft: -15, marginTop: -15, width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  tileTime: { position: 'absolute', left: 5, bottom: 4, color: '#fff', fontSize: 10, fontWeight: '700' },
+  cmt: { position: 'absolute', right: 4, bottom: 3, flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: '#fff', borderRadius: 8, paddingHorizontal: 4, paddingVertical: 1 },
+  cmtText: { fontSize: 9, fontWeight: '800', color: colors.text },
+
+  emptyBox: { alignItems: 'center', paddingVertical: 32, gap: 8 },
+  empty: { textAlign: 'center', color: colors.textMuted },
+  logLink: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 10, backgroundColor: colors.primaryLight, marginTop: 4 },
+  logLinkText: { flex: 1, color: colors.primary, fontWeight: '700', fontSize: 13 },
 });

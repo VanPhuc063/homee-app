@@ -12,12 +12,15 @@ export function resolveNotificationRoute(n: Notification): string | null {
   const data = (n.data ?? {}) as Record<string, unknown>;
   const projectId = typeof data.projectId === 'string' ? data.projectId : null;
   const stepId = typeof data.stepId === 'string' ? data.stepId : null;
+  const evidenceId = typeof data.evidenceId === 'string' ? data.evidenceId : null;
 
   switch (n.type) {
     case 'STEP_SUBMITTED':
     case 'STEP_REJECTED':
     case 'STEP_APPROVED':
     case 'MENTION':
+      // Tag trong bình luận ảnh báo cáo → mở thẳng ảnh đó
+      if (evidenceId) return `/photo/${evidenceId}`;
       return stepId ? `/step/${stepId}` : null;
 
     case 'DEFECT_CREATED':

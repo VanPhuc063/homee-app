@@ -415,11 +415,18 @@ export class WorkflowService {
   async createDefect(
     projectId: string,
     userId: string,
-    dto: { title: string; stepId?: string },
+    dto: { title: string; stepId?: string; evidenceId?: string; commentId?: string },
   ) {
     await this.projects.requireMember(projectId, userId, ['OWNER', 'SUPERVISOR']);
     const defect = await this.prisma.defect.create({
-      data: { projectId, raisedById: userId, title: dto.title, stepId: dto.stepId },
+      data: {
+        projectId,
+        raisedById: userId,
+        title: dto.title,
+        stepId: dto.stepId,
+        evidenceId: dto.evidenceId,
+        commentId: dto.commentId,
+      },
     });
     await this.payments.recompute(projectId);
     await this.activity.log(projectId, 'DEFECT_CREATED', `Lỗi mới: "${dto.title}"`, {

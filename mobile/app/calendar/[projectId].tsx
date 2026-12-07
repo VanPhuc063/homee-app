@@ -35,6 +35,11 @@ const STATUS_LABEL: Record<Phase['status'], string> = {
  */
 export default function ConstructionCalendar() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
+  return <CalendarView projectId={projectId} />;
+}
+
+/** Thân màn Lịch thi công — dùng riêng (route này) và nhúng trong tab Báo cáo › Lịch. */
+export function CalendarView({ projectId }: { projectId: string }) {
   const router = useRouter();
   const user = useAuth((s) => s.user);
 

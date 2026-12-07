@@ -13,6 +13,7 @@ function isDriveFileId(objectKey: string): boolean {
 
 /** URL hiển thị ảnh inline (thumbnail công khai của Drive, không cần đăng nhập). */
 export function mediaThumbUrl(objectKey: string): string {
+  if (/^https?:\/\//.test(objectKey)) return objectKey; // ảnh demo / URL đầy đủ
   if (isDriveFileId(objectKey)) {
     return `https://drive.google.com/thumbnail?id=${objectKey}&sz=w1600`;
   }
@@ -21,6 +22,7 @@ export function mediaThumbUrl(objectKey: string): string {
 
 /** URL để mở file gốc (VD: bấm "Phát video") — Drive mở bằng trình xem của Drive. */
 export function mediaOpenUrl(objectKey: string): string {
+  if (/^https?:\/\//.test(objectKey)) return objectKey;
   if (isDriveFileId(objectKey)) {
     return `https://drive.google.com/file/d/${objectKey}/view`;
   }

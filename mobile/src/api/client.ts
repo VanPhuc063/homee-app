@@ -282,3 +282,15 @@ export async function sendWorkforceReport(projectId: string, photos: { uri: stri
   });
   await apiUpload(`/projects/${projectId}/workforce/report`, form);
 }
+
+/** Thầu gửi "ảnh sau khi sửa" cho 1 ghim trên ảnh báo cáo — lưu như ảnh của bước rồi gắn vào ghim
+ * (xem PhotoReportService.uploadFixPhoto, backend). */
+export async function uploadFixPhoto(commentId: string, fileUri: string, contentType: string): Promise<void> {
+  const form = new FormData();
+  form.append('file', {
+    uri: fileUri,
+    name: `fix.${contentType.split('/')[1] ?? 'jpg'}`,
+    type: contentType,
+  } as unknown as Blob);
+  await apiUpload(`/comments/${commentId}/fix-photo`, form);
+}
