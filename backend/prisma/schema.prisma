@@ -346,6 +346,9 @@ model Project {
   expectedEndDate       DateTime?
   /// 1 dự án = 1 bên trả tiền: người tạo dự án. Thành viên được mời dùng miễn phí trong dự án này.
   billingOwnerId        String?
+  /// Mã công trình bên bot Zalo (zalo-nhom-drive, dạng "ct_…") — admin gắn tay để tin nhóm Zalo đổ
+  /// vào đúng dự án. Null = dự án chưa nối nhóm Zalo nào. Xem ZaloMessage.
+  zaloProjectId         String?             @unique
   createdAt             DateTime            @default(now())
   members               ProjectMember[]
   phases                Phase[]
@@ -365,6 +368,7 @@ model Project {
   workforceReports      WorkforceReport[]
   extraCosts            ExtraCost[]
   messages              ProjectMessage[]
+  zaloMessages          ZaloMessage[]
 }
 
 /// Tài khoản Google Drive mà chủ nhà đã kết nối (OAuth consent) để lưu ảnh/video công trình dưới
@@ -1394,4 +1398,43 @@ model AuthSession {
   lastUsedAt      DateTime @default(now())
 
   @@index([userId])
+}
+
+/// Tin nhắn nhóm Zalo công trình do bot zalo-nhom-drive đẩy sang qua webhook (POST /zalo-webhook).
+/// Ảnh/tệp nằm trong Drive của chủ nhà (files[].drive_file_id) — backend không lưu bản sao.
+/// Bot gửi "ít nhất một lần", không theo thứ tự → upsert theo `id`, chỉ ghi đè khi sự kiện mới hơn
+/// (`eventAt`). `projectId` null = bot đã gắn nhóm nhưng admin chưa nối mã bot với dự án Homee nào;
+/// nối xong (Project.zaloProjectId) thì các tin cũ được gán lại.
+model ZaloMessage {
+  /// "zalo:<msg_id>" — khoá duy nhất bên bot.
+  id              String    @id
+  msgId           String
+  zaloProjectId   String
+  zaloProjectName String
+  projectId       String?
+  groupId         String
+  groupName       String
+  senderUid       String
+  senderName      String
+  senderIsSelf    Boolean   @default(false)
+  /// text | image | video | audio | file | sticker | link | location | other
+  kind            String
+  text            String    @default("")
+  /// { msg_id, text, sender_name } nếu tin này trả lời tin khác.
+  quote           Json?
+  sentAt          DateTime
+  /// live | backlog | history
+  source          String
+  recalled        Boolean   @default(false)
+  recalledAt      DateTime?
+  /// [{ name, mime, size, status, drive_file_id, drive_url, error }] — xem WEBHOOK.md của bot.
+  files           Json      @default("[]")
+  /// created_at của sự kiện webhook mới nhất đã ghi — chặn sự kiện cũ tới muộn ghi đè bản mới.
+  eventAt         DateTime
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  project         Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, sentAt])
+  @@index([zaloProjectId])
 }

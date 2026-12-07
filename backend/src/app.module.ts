@@ -32,6 +32,7 @@ import { ReadOnlyMiddleware } from './billing/read-only.middleware';
 import { AdminModule } from './admin/admin.module';
 import { BankTransferModule } from './bank-transfer/bank-transfer.module';
 import { PromoModule } from './promo/promo.module';
+import { ZaloModule } from './zalo/zalo.module';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { PromoModule } from './promo/promo.module';
     AdminModule,
     BankTransferModule,
     PromoModule,
+    ZaloModule,
   ],
 })
 export class AppModule implements NestModule {
