@@ -9,5 +9,6 @@ import { WorkforcePolicyService } from './workforce-policy.service';
   imports: [GoogleDriveModule, NotificationsModule],
   controllers: [TeamController],
   providers: [TeamService, WorkforcePolicyService],
+  exports: [WorkforcePolicyService],
 })
 export class TeamModule {}

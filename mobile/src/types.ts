@@ -934,3 +934,43 @@ export interface ReportMonth {
   days: { date: string; status: ReportDayStatus; photos: number; offStatus: 'REQUESTED' | 'APPROVED' | 'REJECTED' | null; offReason: string | null }[];
   stats: { required: number; done: number; missed: number; off: number; rate: number | null };
 }
+
+// ---- Nhóm D · Gantt (G1), báo cáo tuần PDF (G2/T7) ----
+export type GanttStatus = 'DONE' | 'DOING' | 'TODO';
+export interface GanttStep {
+  id: string;
+  code: string;
+  phaseName: string;
+  name: string;
+  status: GanttStatus;
+  planStart: string;
+  planEnd: string;
+  actualStart: string | null;
+  actualEnd: string | null;
+  late: boolean;
+  lateDays: number;
+  photoDays: string[];
+}
+export interface GanttData {
+  from: string;
+  to: string;
+  today: string;
+  offDays: string[];
+  steps: GanttStep[];
+  summary: { doing: number; late: number; done: number; photos: number };
+}
+export type WeeklyReportStatus = 'SENT' | 'NO_DRIVE' | 'UPCOMING' | 'NOT_EXPORTED';
+export interface WeeklyReportItem {
+  weekStart: string;
+  weekEnd: string;
+  status: WeeklyReportStatus;
+  fileId?: string | null;
+  error?: string | null;
+  auto?: boolean;
+  exportedAt?: string;
+}
+export interface WeeklyReportList {
+  canExport: boolean;
+  autoAt: string;
+  weeks: WeeklyReportItem[];
+}

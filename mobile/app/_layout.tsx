@@ -110,6 +110,7 @@ function RootStack() {
       <Stack.Screen name="worker-new/[projectId]" options={{ title: 'Khai báo thợ' }} />
       <Stack.Screen name="workforce-summary/[projectId]" options={{ title: 'Tổng hợp nhân công' }} />
       <Stack.Screen name="drive/[projectId]" options={{ title: 'Google Drive của chủ nhà' }} />
+      <Stack.Screen name="weekly-reports/[projectId]" options={{ title: 'Báo cáo PDF hằng tuần' }} />
       <Stack.Screen name="material-check/[projectId]" options={{ title: 'Duyệt vật tư' }} />
       <Stack.Screen name="material-log/[projectId]" options={{ title: 'Nhật ký vật tư' }} />
       <Stack.Screen name="tip/[id]" options={{ title: 'Bài viết' }} />
