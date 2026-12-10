@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { PROJECT_READ_ONLY, projectWritable } from '../billing/read-only.middleware';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Lệch giờ tối đa giữa bot và backend — quá mức này coi là phát lại (replay). */
@@ -82,6 +83,17 @@ export class ZaloService {
       where: { zaloProjectId: row.zaloProjectId },
       select: { id: true },
     });
+    // Gói hết hạn (chỉ đọc): ảnh/clip/tệp MỚI gửi vào nhóm không vào app (không tính báo cáo, không
+    // hiện ở ảnh ngày). Tin chữ vẫn lưu; tin ảnh gửi từ trước khi hết hạn vẫn nhận cập nhật.
+    // Trả 2xx để bot không gửi lại; gia hạn xong thì ảnh gửi sau đó vào lại bình thường.
+    if (
+      project &&
+      (MEDIA_KINDS.includes(row.kind) || (row.files as unknown[]).length > 0) &&
+      !(await projectWritable(this.prisma, project.id)) &&
+      !(await this.prisma.zaloMessage.findUnique({ where: { id: row.id }, select: { id: true } }))
+    ) {
+      return { ok: true, ignored: PROJECT_READ_ONLY };
+    }
     await this.upsert(row, project?.id ?? null);
     if (project && row.senderUid && !row.senderIsSelf) {
       await this.prisma.zaloSender.upsert({
