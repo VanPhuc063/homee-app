@@ -24,9 +24,12 @@ function buildStrip(centerIso: string) {
 export function DayStrip({
   selectedDate,
   onSelect,
+  marks,
 }: {
   selectedDate: string;
   onSelect: (iso: string) => void;
+  /** Chấm màu dưới số ngày (vd chấm công: xanh đủ / đỏ thiếu / xám nghỉ). */
+  marks?: Record<string, string | undefined>;
 }) {
   const strip = buildStrip(selectedDate);
   const todayIso = isoDay(new Date());
@@ -44,6 +47,7 @@ export function DayStrip({
               {WEEKDAY_LABEL[d.getUTCDay()]}
             </Text>
             <Text style={[styles.dayNumber, selected && styles.dimmed]}>{String(d.getUTCDate()).padStart(2, '0')}</Text>
+            {marks && <View style={[styles.mark, { backgroundColor: marks[iso] ?? 'transparent' }]} />}
           </TouchableOpacity>
         );
       })}
@@ -63,4 +67,5 @@ const styles = StyleSheet.create({
   dayNumber: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   dimmed: { color: '#B0B0B0', fontWeight: '600' },
   today: { color: colors.primary },
+  mark: { width: 6, height: 6, borderRadius: 3, marginTop: 3 },
 });

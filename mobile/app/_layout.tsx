@@ -106,6 +106,9 @@ function RootStack() {
       <Stack.Screen name="report-channel/[projectId]" options={{ title: 'Cách báo cáo hằng ngày' }} />
       <Stack.Screen name="zalo-day/[projectId]" options={{ title: 'Cập nhật từ Zalo' }} />
       <Stack.Screen name="report-month/[projectId]" options={{ title: 'Tổng kết báo cáo tháng' }} />
+      <Stack.Screen name="workforce-policy/[projectId]" options={{ title: 'Số thợ tối thiểu' }} />
+      <Stack.Screen name="worker-new/[projectId]" options={{ title: 'Khai báo thợ' }} />
+      <Stack.Screen name="workforce-summary/[projectId]" options={{ title: 'Tổng hợp nhân công' }} />
       <Stack.Screen name="material-check/[projectId]" options={{ title: 'Duyệt vật tư' }} />
       <Stack.Screen name="material-log/[projectId]" options={{ title: 'Nhật ký vật tư' }} />
       <Stack.Screen name="tip/[id]" options={{ title: 'Bài viết' }} />

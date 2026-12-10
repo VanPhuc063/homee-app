@@ -123,6 +123,11 @@ export interface TeamWorker {
   name: string;
   present: boolean | null;
   absenceReason: string | null;
+  /// LEADER | MAIN | HELPER — chỉ có ở /workforce.
+  workerRole?: string;
+  trades?: string[];
+  /// 4 số cuối CCCD (•••1187); null nếu thợ khai báo kiểu cũ chỉ có tên.
+  idLast4?: string | null;
 }
 
 export interface TeamReportMedia {
@@ -716,16 +721,64 @@ export interface Notification {
 }
 
 /// GET /projects/:id/workforce — xem TeamService.workforce (mockup 20).
+export type LaborDayStatus = 'OK' | 'SHORT' | 'OFF' | 'PENDING' | 'MISSING' | 'FUTURE' | 'NO_POLICY';
+
+export interface LaborDay {
+  date: string;
+  status: LaborDayStatus;
+  present: number | null;
+  declared: number | null;
+  min: number;
+  short: number;
+  sentAt: string | null;
+  photos: number;
+}
+
+/// GET /projects/:id/workforce/summary — Nhóm A · 4.
+export interface LaborSummary {
+  myRole: ProjectRole;
+  date: string;
+  hasPolicy: boolean;
+  deadline: string;
+  today: LaborDay & { declared: number; shortNotifiedAt: string | null; lateNotifiedAt: string | null };
+  absent: { name: string; workerRole: string; reason: string | null }[];
+  week: LaborDay[];
+  totals: { workDays: number; shortDays: number; missingManDays: number };
+}
+
+/// GET /projects/:id/workforce-policy — Nhóm A · 1.
+export interface WorkforcePolicy {
+  myRole: ProjectRole;
+  canEdit: boolean;
+  exists: boolean;
+  locked: boolean;
+  hasPin: boolean;
+  lockedAt: string | null;
+  minWorkers: number;
+  phaseMins: Record<string, number | null>;
+  workDays: number[];
+  deadline: string;
+  notifyShort: boolean;
+  notifyLate: boolean;
+  dailySummary: boolean;
+  stages: { key: string; label: string }[];
+  currentStage: { key: string; label: string } | null;
+  currentMin: number;
+}
+
 export interface Workforce {
   date: string;
   myRole: ProjectRole;
+  myMemberId: string;
+  labor: { status: LaborDayStatus; min: number; hasPolicy: boolean; deadline: string };
   present: number;
   absent: number;
   total: number;
   teams: {
     memberId: string;
-    teamType: TeamType;
+    teamType: TeamType | null;
     teamTypeLabel: string;
+    isMain: boolean;
     leader: { id: string; name: string };
     isMine: boolean;
     workers: TeamWorker[];
@@ -734,7 +787,7 @@ export interface Workforce {
     sentAt: string;
     presentCount: number;
     totalCount: number;
-    photos: { id: string; objectKey: string; createdAt: string }[];
+    photos: { id: string; objectKey: string; createdAt: string; takenAt: string | null; hasGps: boolean }[];
   } | null;
 }
 

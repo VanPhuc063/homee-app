@@ -3,10 +3,11 @@ import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { TeamController } from './team.controller';
 import { TeamService } from './team.service';
+import { WorkforcePolicyService } from './workforce-policy.service';
 
 @Module({
   imports: [GoogleDriveModule, NotificationsModule],
   controllers: [TeamController],
-  providers: [TeamService],
+  providers: [TeamService, WorkforcePolicyService],
 })
 export class TeamModule {}
