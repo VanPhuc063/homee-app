@@ -929,6 +929,13 @@ model MaterialLogPhoto {
   id            String      @id @default(uuid())
   materialLogId String
   objectKey     String
+  /// INVOICE ảnh hoá đơn/chứng từ · CLIP clip kiểm tra từng món (V3, quay trong app 10–30 giây).
+  kind          String      @default("INVOICE")
+  lat           Float?
+  lng           Float?
+  accuracy      Float?
+  takenAt       DateTime?
+  durationSec   Int?
   createdAt     DateTime    @default(now())
   materialLog   MaterialLog @relation(fields: [materialLogId], references: [id], onDelete: Cascade)
 }
@@ -1560,6 +1567,10 @@ model ReportDay {
   missedNotifiedAt DateTime?
   laborShortNotifiedAt DateTime?
   laborLateNotifiedAt  DateTime?
+  /// V1 — câu trả lời popup buổi sáng của thầu: YES | NONE (hôm nay không có vật tư).
+  materialAnswer       String?
+  materialAnsweredById String?
+  materialAnsweredAt   DateTime?
   project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, date])

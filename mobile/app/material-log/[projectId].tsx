@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { useGlobalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useGlobalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -21,6 +22,7 @@ import { DayStrip, isoDay } from '@/components/DayStrip';
 import { Feather } from '@/components/Feather';
 import { showDriveUploadError } from '@/googleDrive';
 import { runOrQueue } from '@/offline/uploadQueue';
+import { currentFix } from '@/location';
 import { mediaThumbUrl } from '@/media';
 import { useAuth } from '@/store/auth';
 import { colors, roleLabel } from '@/theme';
@@ -38,9 +40,24 @@ interface PickedPhoto {
   contentType: string;
 }
 
+/** Clip kiểm tra 1 món (V3) — quay trực tiếp trong app, 10–30 giây, kèm giờ + GPS lúc quay. */
+interface PickedClip extends PickedPhoto {
+  durationSec?: number;
+  takenAt: string;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy?: number | null;
+}
+
+const CLIP_MIN = 10;
+const CLIP_MAX = 30;
+const driveView = (id: string) => `https://drive.google.com/file/d/${id}/view`;
+const mmss = (sec: number | null | undefined) => (sec ? `0:${String(Math.round(sec)).padStart(2, '0')}` : '');
+
 export default function MaterialLogScreen() {
   // Dùng được cả khi mở như route riêng ([projectId]) lẫn như tab trong dự án ([id] → materials.tsx).
-  const { projectId: routeProjectId, id } = useGlobalSearchParams<{ projectId?: string; id?: string }>();
+  const { projectId: routeProjectId, id, add } = useGlobalSearchParams<{ projectId?: string; id?: string; add?: string }>();
+  const router = useRouter();
   const projectId = routeProjectId ?? id;
   const user = useAuth((s) => s.user);
   const qc = useQueryClient();
@@ -56,6 +73,17 @@ export default function MaterialLogScreen() {
   const [selectedStepIds, setSelectedStepIds] = useState<string[]>([]);
   const [showAllSteps, setShowAllSteps] = useState(false);
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [clip, setClip] = useState<PickedClip | null>(null);
+  const [recording, setRecording] = useState(false);
+
+  // Popup sáng (V1) chọn "Có · Nhập vật tư" → mở thẳng form.
+  useEffect(() => {
+    if (add === '1') {
+      setShowForm(true);
+      router.setParams({ add: undefined });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [add]);
   const [noteDraft, setNoteDraft] = useState('');
   const [viewerPhoto, setViewerPhoto] = useState<string | null>(null);
 
@@ -97,6 +125,7 @@ export default function MaterialLogScreen() {
     setNote('');
     setSelectedStepIds([]);
     setPhotos([]);
+    setClip(null);
     setShowAllSteps(false);
     setEditingId(null);
   };
@@ -115,7 +144,7 @@ export default function MaterialLogScreen() {
           date: selectedDate,
           stepIds: selectedStepIds,
         },
-        files: photos,
+        files: clip ? [...photos, { ...clip, clip: true }] : photos,
       }),
     onSuccess: (status) => {
       if (status === 'queued') Alert.alert('Đã lưu tạm', 'Không có mạng — sẽ tự gửi khi có sóng trở lại.');
@@ -183,6 +212,34 @@ export default function MaterialLogScreen() {
     setPhotos((prev) => [...prev, { uri: asset.uri!, contentType: asset.type ?? 'image/jpeg' }]);
   };
 
+  const recordClip = async () => {
+    // Chỉ quay bằng camera (không chọn từ thư viện) — app điện thoại ép được, bản web thì không.
+    const result = await launchCamera({ mediaType: 'video', durationLimit: CLIP_MAX, videoQuality: 'medium' });
+    if (result.didCancel) return;
+    const asset = result.assets?.[0];
+    if (!asset?.uri) return;
+    const dur = asset.duration;
+    if (dur && dur < CLIP_MIN - 1) {
+      Alert.alert('Clip quá ngắn', `Quay ít nhất ${CLIP_MIN} giây: đếm đủ số lượng, thấy nhãn mác/loại và phiếu giao nếu có.`);
+      return;
+    }
+    if (dur && dur > CLIP_MAX + 2) {
+      Alert.alert('Clip quá dài', `Clip kiểm tra tối đa ${CLIP_MAX} giây, quay lại ngắn hơn.`);
+      return;
+    }
+    const takenAt = new Date().toISOString();
+    setRecording(true);
+    const fix = await currentFix();
+    setRecording(false);
+    setClip({
+      uri: asset.uri,
+      contentType: asset.type ?? 'video/mp4',
+      durationSec: dur ? Math.min(Math.round(dur), CLIP_MAX) : undefined,
+      takenAt,
+      ...(fix ?? {}),
+    });
+  };
+
   const removePhoto = (i: number) => setPhotos((prev) => prev.filter((_, idx) => idx !== i));
 
   const startEdit = (m: MaterialLogItem) => {
@@ -211,6 +268,7 @@ export default function MaterialLogScreen() {
     }
     if (selectedStepIds.length === 0) return Alert.alert('Thiếu thông tin', 'Chọn ít nhất 1 bước thi công.');
     if (photos.length === 0) return Alert.alert('Thiếu thông tin', 'Chụp/chọn ít nhất 1 ảnh hóa đơn.');
+    if (log?.clipRequired && !clip) return Alert.alert('Thiếu clip kiểm tra', 'Quay 1 clip 10–30 giây cho món này.');
     addMaterial.mutate();
   };
 
@@ -228,6 +286,9 @@ export default function MaterialLogScreen() {
   const d = new Date(selectedDate + 'T00:00:00.000Z');
   const dateLabel = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
   const invoicePct = items.length ? Math.round((items.filter((m) => m.photos.length > 0).length / items.length) * 100) : 0;
+  const clipPct = items.length ? Math.round((items.filter((m) => !!m.clip).length / items.length) * 100) : 0;
+  // V3 — còn thiếu hoá đơn hoặc clip thì khoá nút Lưu.
+  const missing = !editingId && (photos.length === 0 || (!!log?.clipRequired && !clip));
 
   // Form "Thêm vật tư" (mockup 18) — màn riêng, thay cho danh sách.
   if (showForm) {
@@ -315,9 +376,44 @@ export default function MaterialLogScreen() {
               )}
             </View>
             <Text style={styles.photoHint}>Tối đa 5 ảnh. JPG/PNG/HEIC, max 10MB</Text>
+
+            <Text style={styles.label}>
+              Clip kiểm tra món này {log?.clipRequired && <Text style={{ color: colors.danger }}>*</Text>}{' '}
+              <Text style={[styles.labelHint, log?.clipRequired && { color: colors.danger }]}>
+                {log?.clipRequired ? 'Bắt buộc · 10–30 giây' : 'Không bắt buộc'}
+              </Text>
+            </Text>
+            {clip ? (
+              <View style={styles.clipBox}>
+                <Feather name="video" size={20} color={colors.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.clipTitle}>Đã quay clip {mmss(clip.durationSec)}</Text>
+                  <Text style={styles.clipMeta}>
+                    {new Date(clip.takenAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                    {clip.lat != null ? 'có GPS' : 'không có GPS'}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={recordClip}>
+                  <Text style={styles.clipAction}>Quay lại</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity style={styles.clipBtn} onPress={recordClip} disabled={recording}>
+                {recording ? <ActivityIndicator color={colors.primary} /> : <Feather name="video" size={20} color={colors.primary} />}
+                <Text style={styles.clipBtnText}>Quay clip kiểm tra</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={styles.photoHint}>Quay trong app: đếm đủ số lượng, thấy nhãn mác/loại, phiếu giao nếu có. App tự ghi giờ + vị trí.</Text>
           </>
         )}
-        <TouchableOpacity style={[styles.saveBtn, saving && { opacity: 0.6 }]} disabled={saving} onPress={doSave}>
+        {missing && (
+          <Text style={styles.lockHint}>
+            {photos.length === 0 ? 'Cần ảnh hoá đơn' : ''}
+            {photos.length === 0 && log?.clipRequired && !clip ? ' và ' : ''}
+            {log?.clipRequired && !clip ? 'clip kiểm tra' : ''} để lưu.
+          </Text>
+        )}
+        <TouchableOpacity style={[styles.saveBtn, (saving || missing) && { opacity: 0.45 }]} disabled={saving || missing} onPress={doSave}>
           {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveText}>✓ Lưu vật tư</Text>}
         </TouchableOpacity>
         <TouchableOpacity onPress={cancelForm}>
@@ -352,11 +448,13 @@ export default function MaterialLogScreen() {
           <View style={styles.metricRow}>
             <Metric value={String(log.metrics.materialCount)} label="Loại vật tư" color={colors.primary} />
             <Metric value={`${invoicePct}%`} label="Có hoá đơn" color={colors.primary} />
-            <Metric value={String(log.metrics.stepCount)} label="Bước liên quan" color="#2563EB" />
+            <Metric value={`${clipPct}%`} label="Có clip" color="#2563EB" />
           </View>
         )}
 
-        {log && items.length === 0 && <Text style={styles.empty}>Chưa có vật tư nào trong ngày này.</Text>}
+        {log && items.length === 0 && (
+          <Text style={styles.empty}>{log.noMaterialDeclared ? 'Thầu báo hôm nay không nhập vật tư.' : 'Chưa có vật tư nào trong ngày này.'}</Text>
+        )}
 
         {items.map((m) => {
           const hasInvoice = m.photos.length > 0;
@@ -401,6 +499,18 @@ export default function MaterialLogScreen() {
                   </TouchableOpacity>
                 ) : (
                   <Text style={styles.noInvoice}>⚠️ Chưa có hoá đơn</Text>
+                ))}
+              {!isLeader &&
+                (m.clip ? (
+                  <TouchableOpacity style={styles.invoiceRow} onPress={() => Linking.openURL(driveView(m.clip!.objectKey))}>
+                    <Feather name="video" size={13} color="#2563EB" />
+                    <Text style={styles.viewClip}>
+                      Clip kiểm tra {mmss(m.clip.durationSec)}
+                      {m.clip.hasGps ? ' · GPS' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <Text style={styles.noInvoice}>Chưa có clip kiểm tra</Text>
                 ))}
             </TouchableOpacity>
           );
@@ -549,6 +659,34 @@ const styles = StyleSheet.create({
   photoBox: { width: 64, height: 64, borderRadius: 10, backgroundColor: '#F3F4F6' },
   cameraBox: { alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#22C55E', backgroundColor: colors.primaryLight },
   galleryBox: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  clipBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    backgroundColor: colors.primaryLight,
+    borderRadius: 10,
+    padding: 12,
+  },
+  clipTitle: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  clipMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  clipAction: { color: colors.primary, fontWeight: '700' },
+  clipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#22C55E',
+    borderRadius: 10,
+    paddingVertical: 16,
+    backgroundColor: '#fff',
+  },
+  clipBtnText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
+  lockHint: { fontSize: 12, color: colors.danger, marginTop: 16, textAlign: 'center', fontWeight: '600' },
+  viewClip: { fontSize: 12, color: '#2563EB' },
   photoHint: { fontSize: 11, color: colors.textMuted, marginTop: 6 },
   saveBtn: { backgroundColor: colors.primary, borderRadius: 10, padding: 14, alignItems: 'center', marginTop: 20, minHeight: 50, justifyContent: 'center' },
   saveText: { color: '#fff', fontWeight: '700', fontSize: 15 },

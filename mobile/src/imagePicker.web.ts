@@ -13,7 +13,15 @@ function pick(options: CameraOptions, camera: boolean): Promise<ImagePickerRespo
     input.onchange = () => {
       const f = input.files?.[0];
       if (!f) return resolve({ didCancel: true });
-      resolve({ assets: [{ uri: URL.createObjectURL(f), type: f.type, fileName: f.name, fileSize: f.size }] });
+      const uri = URL.createObjectURL(f);
+      const done = (duration?: number) => resolve({ assets: [{ uri, type: f.type, fileName: f.name, fileSize: f.size, duration }] });
+      if (!f.type.startsWith('video/')) return done();
+      // Đọc độ dài video (clip kiểm tra vật tư cần 10–30 giây); lỗi thì bỏ qua.
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => done(Number.isFinite(v.duration) ? v.duration : undefined);
+      v.onerror = () => done();
+      v.src = uri;
     };
     input.oncancel = () => resolve({ didCancel: true });
     input.click();

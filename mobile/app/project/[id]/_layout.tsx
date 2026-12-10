@@ -7,6 +7,7 @@ import { Text, View } from 'react-native';
 import { usePendingUploads } from '@/offline/uploadQueue';
 import { BackButton } from '@/navigation/BackButton';
 import { TrialCostPopup } from '@/subscription/TrialCostPopup';
+import { MorningMaterialPrompt } from '@/materials/MorningMaterialPrompt';
 import { colors, HEADER_EXTRA_TOP } from '@/theme';
 
 /**
@@ -99,6 +100,7 @@ export default function ProjectTabsLayout() {
     </Tabs>
     {!!id && <ProjectChat projectId={id} />}
     {!!id && <TrialCostPopup projectId={id} />}
+    {!!id && <MorningMaterialPrompt projectId={id} />}
     </View>
   );
 }

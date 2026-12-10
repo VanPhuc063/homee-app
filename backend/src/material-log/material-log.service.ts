@@ -3,12 +3,18 @@ import { DriveStorageService } from '../google-drive/drive-storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { phaseInScope } from '../projects/member-scope';
+import { vnDate } from '../zalo/report-day.util';
 
 const CONTRACTOR_ROLES = ['MAIN_CONTRACTOR', 'SUB_CONTRACTOR'];
 
 function toDateOnly(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
+/** "Hôm nay" theo giờ VN (trước đây UTC — nhập vật tư trước 07:00 bị ghi sang hôm trước). */
+function vnToday(): Date {
+  return new Date(`${vnDate()}T00:00:00.000Z`);
+}
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /**
  * Nhật ký vật tư — khác hẳn MaterialCheckService (cổng duyệt vật tư TRƯỚC thi công, chốt 1 lần).
@@ -80,7 +86,7 @@ export class MaterialLogService {
     reportedBy: { id: string; name: string };
     createdAt: Date;
     steps: { id: string; order: number; name: string; phase: { code: string; name: string } }[];
-    photos: { id: string; objectKey: string }[];
+    photos: { id: string; objectKey: string; kind: string; takenAt: Date | null; lat: number | null; durationSec: number | null }[];
   }, viewerId: string, canSeePrice: boolean) {
     const quantity = Number(m.quantity);
     const unitPrice = m.unitPrice != null ? Number(m.unitPrice) : null;
@@ -102,7 +108,13 @@ export class MaterialLogService {
         stepName: s.name,
         phaseName: s.phase.name,
       })),
-      photos: m.photos.map((p) => ({ id: p.id, objectKey: p.objectKey })),
+      photos: m.photos.filter((p) => p.kind !== 'CLIP').map((p) => ({ id: p.id, objectKey: p.objectKey })),
+      clip: (() => {
+        const c = m.photos.find((p) => p.kind === 'CLIP');
+        return c
+          ? { id: c.id, objectKey: c.objectKey, takenAt: c.takenAt, hasGps: c.lat !== null, durationSec: c.durationSec }
+          : null;
+      })(),
       canEdit: m.reportedById === viewerId && withinEditWindow,
     };
   }
@@ -112,7 +124,7 @@ export class MaterialLogService {
     const member = await this.requireMember(projectId, userId);
     const canSeePrice = await this.canSeePrice(projectId, member.role);
     const canSeeNotes = this.canSeeNotes(member.role);
-    const day = toDateOnly(dateStr ? new Date(dateStr) : new Date());
+    const day = (dateStr ? toDateOnly(new Date(dateStr)) : vnToday());
 
     const materials = await this.prisma.materialLog.findMany({
       where: { projectId, reportDate: day },
@@ -136,7 +148,12 @@ export class MaterialLogService {
     const dailyTotal = canSeePrice
       ? items.reduce((sum, m) => sum + (m.total ?? 0), 0)
       : null;
-    const withInvoice = materials.filter((m) => m.photos.length > 0).length;
+    const withInvoice = materials.filter((m) => m.photos.some((p) => p.kind !== 'CLIP')).length;
+    const withClip = materials.filter((m) => m.photos.some((p) => p.kind === 'CLIP')).length;
+    const dayFlags = await this.prisma.reportDay.findUnique({
+      where: { projectId_date: { projectId, date: day.toISOString().slice(0, 10) } },
+      select: { materialAnswer: true },
+    });
     const distinctSteps = new Set(materials.flatMap((m) => m.steps.map((s) => s.id))).size;
 
     return {
@@ -145,11 +162,15 @@ export class MaterialLogService {
       canAdd: this.canAdd(member.role),
       canSeeNotes,
       canSendNote: member.role === 'OWNER' || member.role === 'SUPERVISOR',
+      /// Thầu là người nhập (V3) thì bắt buộc clip kiểm tra từng món.
+      clipRequired: CONTRACTOR_ROLES.includes(member.role),
+      noMaterialDeclared: dayFlags?.materialAnswer === 'NONE' && materials.length === 0,
       items,
       dailyTotal,
       metrics: {
         materialCount: materials.length,
         withInvoiceCount: withInvoice,
+        withClipCount: withClip,
         stepCount: distinctSteps,
       },
       notes: notes.map((n) => ({
@@ -176,6 +197,8 @@ export class MaterialLogService {
       stepIds: string[];
     },
     files: { originalname: string; mimetype: string; buffer: Buffer }[],
+    clip?: { originalname: string; mimetype: string; buffer: Buffer },
+    clipMeta: Record<string, unknown> = {},
   ) {
     const member = await this.requireMember(projectId, userId);
     if (!this.canAdd(member.role)) {
@@ -185,6 +208,15 @@ export class MaterialLogService {
     if (!dto.quantity || dto.quantity <= 0) throw new BadRequestException('Số lượng phải lớn hơn 0');
     if (!dto.stepIds?.length) throw new BadRequestException('Cần chọn ít nhất 1 bước thi công');
     if (!files?.length) throw new BadRequestException('Cần chụp ảnh hóa đơn/chứng từ');
+    // V3 — thầu nhập thì mỗi món bắt buộc 1 clip kiểm tra quay trong app (10–30 giây).
+    if (CONTRACTOR_ROLES.includes(member.role) && !clip) {
+      throw new BadRequestException('Cần quay clip kiểm tra cho món này (10–30 giây)');
+    }
+    if (clip && !clip.mimetype.startsWith('video/')) throw new BadRequestException('Clip kiểm tra phải là video');
+    const clipDuration = num(clipMeta.durationSec);
+    if (clipDuration !== null && (clipDuration < 8 || clipDuration > 35)) {
+      throw new BadRequestException('Clip kiểm tra phải dài 10–30 giây');
+    }
     if (dto.note != null && dto.note.length > 500) {
       throw new BadRequestException('Ghi chú tối đa 500 ký tự');
     }
@@ -211,7 +243,7 @@ export class MaterialLogService {
       );
     }
 
-    const reportDate = toDateOnly(dto.date ? new Date(dto.date) : new Date());
+    const reportDate = (dto.date ? toDateOnly(new Date(dto.date)) : vnToday());
     // Chỉ MAIN_CONTRACTOR mới lưu đơn giá — đội trưởng (SUB_CONTRACTOR) báo cáo số lượng vật tư
     // dùng, không phải người trả tiền nên không có khái niệm "đơn giá của tôi" ở đây.
     const unitPrice = (await this.canSeePrice(projectId, member.role)) ? dto.unitPrice : undefined;
@@ -239,6 +271,20 @@ export class MaterialLogService {
       );
       uploadedFileIds.push(uploaded.fileId);
     }
+    let clipFileId: string | null = null;
+    if (clip) {
+      const ext = clip.mimetype.split('/')[1] ?? 'mp4';
+      const up = await this.driveStorage.uploadToProjectPhase(
+        project.driveAccountId,
+        project.name,
+        'Vật tư',
+        `${safeName}_clip_${Date.now()}.${ext}`,
+        clip.mimetype,
+        clip.buffer,
+        `Clip kiểm tra — ${description}`,
+      );
+      clipFileId = up.fileId;
+    }
 
     const created = await this.prisma.$transaction(async (tx) => {
       const log = await tx.materialLog.create({
@@ -257,6 +303,21 @@ export class MaterialLogService {
       await tx.materialLogPhoto.createMany({
         data: uploadedFileIds.map((fileId) => ({ materialLogId: log.id, objectKey: fileId })),
       });
+      if (clipFileId) {
+        const takenAt = typeof clipMeta.takenAt === 'string' ? new Date(clipMeta.takenAt) : null;
+        await tx.materialLogPhoto.create({
+          data: {
+            materialLogId: log.id,
+            objectKey: clipFileId,
+            kind: 'CLIP',
+            lat: num(clipMeta.lat),
+            lng: num(clipMeta.lng),
+            accuracy: num(clipMeta.accuracy),
+            takenAt: takenAt && !isNaN(takenAt.getTime()) ? takenAt : null,
+            durationSec: clipDuration !== null ? Math.round(clipDuration) : null,
+          },
+        });
+      }
       return log;
     });
 
@@ -272,6 +333,34 @@ export class MaterialLogService {
     });
 
     return { ok: true, id: created.id };
+  }
+
+  /** V1 — hỏi thầu 1 lần mỗi sáng: chỉ thầu, công trình đang thi công, hôm nay chưa trả lời và
+   * chưa nhập món nào. */
+  async getMaterialDay(projectId: string, userId: string) {
+    const member = await this.requireMember(projectId, userId);
+    const date = vnDate();
+    const [project, flags, count] = await Promise.all([
+      this.prisma.project.findUnique({ where: { id: projectId }, select: { status: true } }),
+      this.prisma.reportDay.findUnique({ where: { projectId_date: { projectId, date } } }),
+      this.prisma.materialLog.count({ where: { projectId, reportDate: vnToday() } }),
+    ]);
+    const ask =
+      CONTRACTOR_ROLES.includes(member.role) && project?.status === 'ACTIVE' && !flags?.materialAnswer && count === 0;
+    return { date, ask, answer: flags?.materialAnswer ?? null };
+  }
+
+  async answerMaterialDay(projectId: string, userId: string, answer: 'YES' | 'NONE') {
+    const member = await this.requireMember(projectId, userId);
+    if (!CONTRACTOR_ROLES.includes(member.role)) throw new ForbiddenException('Chỉ thầu trả lời câu hỏi này');
+    const date = vnDate();
+    const data = { materialAnswer: answer, materialAnsweredById: userId, materialAnsweredAt: new Date() };
+    await this.prisma.reportDay.upsert({
+      where: { projectId_date: { projectId, date } },
+      create: { projectId, date, ...data },
+      update: data,
+    });
+    return { ok: true, date, answer };
   }
 
   /** Chỉ người báo cáo mới sửa/xoá được, trong 72 giờ kể từ lúc báo cáo (review 10.6 #12 — nhập
@@ -333,7 +422,7 @@ export class MaterialLogService {
       throw new ForbiddenException('Chỉ chủ nhà/giám sát mới gửi ghi chú vật tư');
     }
     if (!dto.body?.trim()) throw new BadRequestException('Cần nội dung ghi chú');
-    const date = toDateOnly(dto.date ? new Date(dto.date) : new Date());
+    const date = (dto.date ? toDateOnly(new Date(dto.date)) : vnToday());
 
     const note = await this.prisma.materialDayNote.create({
       data: { projectId, date, authorId: userId, body: dto.body.trim() },

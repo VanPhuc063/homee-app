@@ -313,6 +313,8 @@ export interface MaterialLogItem {
   createdAt: string;
   steps: { stepId: string; stepCode: string; stepName: string; phaseName: string }[];
   photos: { id: string; objectKey: string }[];
+  /// V3 — clip kiểm tra món này (quay trong app, có giờ + GPS). null với món nhập trước 12/2026.
+  clip: { id: string; objectKey: string; takenAt: string | null; hasGps: boolean; durationSec: number | null } | null;
   canEdit: boolean;
 }
 
@@ -333,8 +335,30 @@ export interface MaterialLogData {
   canSendNote: boolean;
   items: MaterialLogItem[];
   dailyTotal: number | null;
-  metrics: { materialCount: number; withInvoiceCount: number; stepCount: number };
+  metrics: { materialCount: number; withInvoiceCount: number; withClipCount: number; stepCount: number };
   notes: MaterialDayNote[];
+  clipRequired: boolean;
+  /// Thầu trả lời popup sáng "Không có vật tư hôm nay" (V1).
+  noMaterialDeclared: boolean;
+}
+
+export type DriveFileKind = 'STEP_PHOTO' | 'STEP_VIDEO' | 'ZALO' | 'OWNER' | 'INVOICE' | 'CLIP' | 'LABOR';
+
+/// GET /projects/:id/drive — V5.
+export interface ProjectDrive {
+  projectName: string;
+  myRole: ProjectRole;
+  canManage: boolean;
+  connected: boolean;
+  email: string | null;
+  quota: { limit: number | null; usage: number } | null;
+  quotaError: string | null;
+  status: 'OK' | 'FULL' | 'AUTH_LOST' | 'NOT_CONNECTED';
+  bot: { status: string | null; detail: string | null; at: string | null } | null;
+  rootFolder: string;
+  folders: string[];
+  counts: { stepFiles: number; zaloFiles: number; invoices: number; clips: number; laborFiles: number };
+  recent: { fileId: string; kind: DriveFileKind; label: string; by: string; at: string; video: boolean }[];
 }
 
 /// 1 bước thi công để chọn gắn vào vật tư — dùng chung shape với PickableStep nhưng KHÔNG lọc theo

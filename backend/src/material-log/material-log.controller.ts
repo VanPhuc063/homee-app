@@ -11,10 +11,10 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { Transform, Type } from 'class-transformer';
-import { IsArray, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { AuthGuard, AuthUser, CurrentUser } from '../auth/auth.guard';
 import { MaterialLogService } from './material-log.service';
 
@@ -42,6 +42,12 @@ class AddMaterialDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   @IsOptional() @IsString() date?: string;
   @Transform(parseJsonArray) @IsArray() @IsString({ each: true }) stepIds: string[];
+  /** JSON {lat,lng,accuracy,takenAt,durationSec} của clip kiểm tra. */
+  @IsOptional() @IsString() clipMeta?: string;
+}
+
+class MaterialDayDto {
+  @IsIn(['YES', 'NONE']) answer: 'YES' | 'NONE';
 }
 
 class UpdateMaterialDto {
@@ -72,14 +78,39 @@ export class MaterialLogController {
   }
 
   @Post('projects/:id/material-logs')
-  @UseInterceptors(FilesInterceptor('files', 5, uploadOptions))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'files', maxCount: 5 },
+        { name: 'clip', maxCount: 1 },
+      ],
+      uploadOptions,
+    ),
+  )
   addMaterial(
     @Param('id') id: string,
     @CurrentUser() user: AuthUser,
-    @UploadedFiles() files: Express.Multer.File[],
+    @UploadedFiles() uploads: { files?: Express.Multer.File[]; clip?: Express.Multer.File[] },
     @Body() dto: AddMaterialDto,
   ) {
-    return this.materialLog.addMaterial(id, user.sub, dto, files);
+    let clipMeta: Record<string, unknown> = {};
+    try {
+      clipMeta = dto.clipMeta ? JSON.parse(dto.clipMeta) : {};
+    } catch {
+      /* thiếu GPS/giờ thì vẫn nhận clip */
+    }
+    return this.materialLog.addMaterial(id, user.sub, dto, uploads?.files ?? [], uploads?.clip?.[0], clipMeta);
+  }
+
+  /** V1 — popup buổi sáng: có cần hỏi thầu "hôm nay có nhập vật tư?" không. */
+  @Get('projects/:id/material-day')
+  materialDay(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.materialLog.getMaterialDay(id, user.sub);
+  }
+
+  @Post('projects/:id/material-day')
+  answerMaterialDay(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: MaterialDayDto) {
+    return this.materialLog.answerMaterialDay(id, user.sub, dto.answer);
   }
 
   @Patch('material-logs/:materialId')

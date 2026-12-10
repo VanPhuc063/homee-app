@@ -16,10 +16,10 @@ const PERMISSION_ERROR_REASONS = [
 ];
 
 /**
- * Tạo cây thư mục Homee/<tên công trình>/<ngày>/<hạng mục thi công> trong Drive của chủ nhà và
- * upload ảnh/video bằng chứng vào đúng thư mục. Ngày ở giữa (không phải trong cùng) để chủ nhà
- * duyệt Drive theo trình tự thời gian trước, rồi mới lọc theo loại (hạng mục, chấm công, vật tư...)
- * trong ngày đó — theo yêu cầu product 2026-09-23. Sau khi upload, file được set quyền "anyone with
+ * Tạo cây thư mục Homee/<tên công trình>/<loại>/<ngày> trong Drive của chủ nhà (loại = hạng mục thi
+ * công, "Vật tư", "Nhân công"...) và upload ảnh/video vào đúng thư mục. Thứ tự loại → ngày theo tài
+ * liệu yêu cầu 10/12/2026 (V5), cùng kiểu bot Zalo lưu "Ảnh Zalo/<ngày>". File cũ (trước 12/2026)
+ * vẫn nằm ở cây cũ <công trình>/<ngày>/<loại>. Sau khi upload, file được set quyền "anyone with
  * the link = reader" để mọi thành viên dự án (thầu, giám sát...) xem được mà không cần chính họ có
  * quyền truy cập Drive của chủ nhà — access token của chủ nhà không bao giờ rời khỏi backend.
  */
@@ -69,9 +69,9 @@ export class DriveStorageService {
     const token = await this.drive.getValidAccessToken(accountId);
     const rootId = await this.ensureRootFolder(accountId, token);
     const projectFolderId = await this.ensureFolder(token, projectName, rootId);
-    const dateFolderId = await this.ensureFolder(token, this.todayFolderLabel(), projectFolderId);
-    const phaseFolderId = await this.ensureFolder(token, phaseName, dateFolderId);
-    const fileId = await this.uploadFile(token, phaseFolderId, filename, mimeType, buffer, description);
+    const kindFolderId = await this.ensureFolder(token, phaseName, projectFolderId);
+    const dateFolderId = await this.ensureFolder(token, this.todayFolderLabel(), kindFolderId);
+    const fileId = await this.uploadFile(token, dateFolderId, filename, mimeType, buffer, description);
     await this.makeReadableByLink(token, fileId);
     return {
       fileId,
@@ -174,6 +174,29 @@ export class DriveStorageService {
     }
     const data = (await res.json()) as { id: string };
     return data.id;
+  }
+
+  /** Dung lượng Drive của chủ nhà (V5). Lỗi quyền → ném lỗi tiếng Việt như upload. */
+  async quota(accountId: string): Promise<{ limit: number | null; usage: number }> {
+    const token = await this.drive.getValidAccessToken(accountId);
+    const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=storageQuota', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new BadRequestException(this.friendlyDriveError('Đọc dung lượng Google Drive', res.status, await res.text()));
+    const q = ((await res.json()) as { storageQuota?: { limit?: string; usage?: string } }).storageQuota ?? {};
+    return { limit: q.limit ? Number(q.limit) : null, usage: Number(q.usage ?? 0) };
+  }
+
+  /** File nào trong danh sách đã bị xoá / bỏ vào thùng rác trên Drive (V5 "File đã bị xóa trên Drive"). */
+  async missingFiles(accountId: string, fileIds: string[]): Promise<string[]> {
+    const token = await this.drive.getValidAccessToken(accountId);
+    const missing: string[] = [];
+    for (const id of fileIds) {
+      const res = await fetch(`${DRIVE_FILES_URL}/${id}?fields=id,trashed`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.status === 404) missing.push(id);
+      else if (res.ok && ((await res.json()) as { trashed?: boolean }).trashed) missing.push(id);
+    }
+    return missing;
   }
 
   /** Cho xem bằng link các file bot Zalo đã tải lên (cùng OAuth client nên app có quyền với file đó)

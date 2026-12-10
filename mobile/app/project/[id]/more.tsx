@@ -8,7 +8,7 @@ import type { Project } from '@/types';
 import { Feather } from '@/components/Feather';
 import { colors } from '@/theme';
 
-type Icon = 'dollar-sign' | 'message-circle' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
+type Icon = 'dollar-sign' | 'hard-drive' | 'message-circle' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
 
 const SUPPORT_EMAIL = 'tiennln.work@gmail.com';
 
@@ -45,6 +45,13 @@ export default function MoreScreen() {
       icon: 'message-circle',
       color: '#0068FF',
       onPress: () => router.push(`/report-channel/${id}`),
+    },
+    {
+      title: 'Google Drive của chủ nhà',
+      hint: 'Nơi lưu toàn bộ ảnh, clip, hoá đơn · dung lượng · tải lên gần đây',
+      icon: 'hard-drive',
+      color: '#1A73E8',
+      onPress: () => router.push(`/drive/${id}`),
     },
     {
       title: 'Xuất báo cáo PDF',
