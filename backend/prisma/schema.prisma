@@ -388,6 +388,7 @@ model Project {
   zaloDayPlans          ZaloDayPlan[]
   zaloReportItems       ZaloReportItem[]
   reportDays            ReportDay[]
+  workforcePolicy       WorkforcePolicy?
 }
 
 /// Tài khoản Google Drive mà chủ nhà đã kết nối (OAuth consent) để lưu ảnh/video công trình dưới
@@ -438,6 +439,18 @@ model TeamWorker {
   projectMemberId String
   name            String
   active          Boolean          @default(true)
+  /// Số CCCD mã hoá AES-GCM (crypto.util) — không bao giờ trả về client.
+  idNumberEnc     String?
+  /// 4 số cuối CCCD để hiện •••1187.
+  idLast4         String?
+  /// sha256(projectId + CCCD) để chặn trùng trong cùng công trình mà không cần giải mã.
+  idHash          String?
+  /// LEADER | MAIN | HELPER (Đội trưởng / Thợ chính / Thợ phụ)
+  workerRole      String           @default("MAIN")
+  /// Hạng mục làm: PHAN_THO, HOAN_THIEN, DIEN_NUOC... hoặc tên tự thêm.
+  trades          String[]         @default([])
+  idPhotoKey      String?
+  consentAt       DateTime?
   createdAt       DateTime         @default(now())
   leader          ProjectMember    @relation(fields: [projectMemberId], references: [id], onDelete: Cascade)
   attendance      TeamAttendance[]
@@ -1174,6 +1187,8 @@ model WorkforceReport {
   sentAt       DateTime               @default(now())
   presentCount Int
   totalCount   Int
+  /// Mức tối thiểu áp dụng lúc chấm công (chủ nhà đã khoá) — để bảng tuần không đổi khi đổi mức sau.
+  minRequired  Int?
   project      Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
   sentBy       User                   @relation("workforceReportSender", fields: [sentById], references: [id])
   photos       WorkforceReportPhoto[]
@@ -1185,6 +1200,10 @@ model WorkforceReportPhoto {
   id        String          @id @default(uuid())
   reportId  String
   objectKey String
+  lat       Float?
+  lng       Float?
+  accuracy  Float?
+  takenAt   DateTime?
   createdAt DateTime        @default(now())
   report    WorkforceReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
 }
@@ -1539,7 +1558,30 @@ model ReportDay {
   offDecidedById   String?
   offDecidedAt     DateTime?
   missedNotifiedAt DateTime?
+  laborShortNotifiedAt DateTime?
+  laborLateNotifiedAt  DateTime?
   project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, date])
+}
+
+/// Quy định nhân công do chủ nhà đặt và khoá bằng PIN (mockup Nhóm A · 1).
+model WorkforcePolicy {
+  projectId      String    @id
+  minWorkers     Int       @default(0)
+  /// Mức theo giai đoạn: { "THO": 7, "ME": 5, "HOAN_THIEN": 4 } — thiếu khoá thì dùng minWorkers.
+  phaseMins      Json?
+  /// Thứ trong tuần phải làm (0 = CN … 6 = T7), mặc định T2–T7.
+  workDays       Int[]     @default([1, 2, 3, 4, 5, 6])
+  /// Hạn chấm công "HH:MM" giờ VN.
+  deadline       String    @default("09:00")
+  notifyShort    Boolean   @default(true)
+  notifyLate     Boolean   @default(true)
+  dailySummary   Boolean   @default(true)
+  pinHash        String?
+  lockedAt       DateTime?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }

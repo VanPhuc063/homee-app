@@ -272,8 +272,12 @@ export async function uploadPlanImport(
 }
 
 /** Gửi báo cáo nhân công hôm nay cho chủ đầu tư (mockup 21) — xem TeamService.sendWorkforceReport. */
-export async function sendWorkforceReport(projectId: string, photos: { uri: string; contentType: string }[]): Promise<void> {
+export async function sendWorkforceReport(
+  projectId: string,
+  photos: { uri: string; contentType: string; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string }[],
+): Promise<void> {
   const form = new FormData();
+  form.append('meta', JSON.stringify(photos.map((p) => ({ lat: p.lat ?? null, lng: p.lng ?? null, accuracy: p.accuracy ?? null, takenAt: p.takenAt ?? null }))));
   photos.forEach((p, i) => {
     form.append('files', {
       uri: p.uri,
@@ -294,4 +298,22 @@ export async function uploadFixPhoto(commentId: string, fileUri: string, content
     type: contentType,
   } as unknown as Blob);
   await apiUpload(`/comments/${commentId}/fix-photo`, form);
+}
+
+/** Nhóm A · 2 — khai báo thợ (CCCD mã hoá phía server, ảnh CCCD tuỳ chọn). Xem TeamService.declareWorker. */
+export async function declareWorker(
+  projectId: string,
+  w: { name: string; idNumber: string; workerRole: string; trades: string[]; consent: boolean },
+  idPhoto?: { uri: string; contentType: string },
+): Promise<void> {
+  const form = new FormData();
+  form.append('name', w.name);
+  form.append('idNumber', w.idNumber);
+  form.append('workerRole', w.workerRole);
+  form.append('trades', JSON.stringify(w.trades));
+  form.append('consent', w.consent ? 'true' : 'false');
+  if (idPhoto) {
+    form.append('idPhoto', { uri: idPhoto.uri, name: `cccd.${idPhoto.contentType.split('/')[1] ?? 'jpg'}`, type: idPhoto.contentType } as unknown as Blob);
+  }
+  await apiUpload(`/projects/${projectId}/workers`, form);
 }

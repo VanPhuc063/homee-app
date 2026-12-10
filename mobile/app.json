@@ -42,6 +42,12 @@
       ],
       "expo-secure-store",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Ứng dụng ghi vị trí GPS lên ảnh chấm công để xác nhận ảnh chụp tại công trình."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "mode": "production"

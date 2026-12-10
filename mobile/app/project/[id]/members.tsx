@@ -11,8 +11,18 @@ import { useDriveErrorAlert } from '@/googleDrive';
 import { DayStrip, isoDay } from '@/components/DayStrip';
 import { Feather } from '@/components/Feather';
 import { mediaThumbUrl } from '@/media';
+import { ROLE_LABEL, tradeLabel } from '@/labor';
+import { currentFix } from '@/location';
 import { colors } from '@/theme';
-import type { Workforce } from '@/types';
+import type { LaborDay, Workforce } from '@/types';
+
+const MARK: Partial<Record<LaborDay['status'], string>> = { OK: '#16A34A', SHORT: '#DC2626', MISSING: '#DC2626', OFF: '#CBD5E1' };
+const shiftIso = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+type Shot = { uri: string; contentType: string; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string };
 
 const initials = (name: string) =>
   name
@@ -36,13 +46,20 @@ export default function MembersTab() {
   const driveError = useDriveErrorAlert(projectId);
   const [date, setDate] = useState(isoDay(new Date()));
   const [ticks, setTicks] = useState<Record<string, { present: boolean; reason: string }>>({});
-  const [photos, setPhotos] = useState<{ uri: string; contentType: string }[]>([]);
+  const [photos, setPhotos] = useState<Shot[]>([]);
+  const [locating, setLocating] = useState(false);
 
   const { data: wf, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['workforce', projectId, date],
     queryFn: () => api<Workforce>(`/projects/${projectId}/workforce?date=${date}`),
     enabled: !!projectId,
   });
+  const { data: days } = useQuery({
+    queryKey: ['workforce-days', projectId, date],
+    queryFn: () => api<LaborDay[]>(`/projects/${projectId}/workforce/days?from=${shiftIso(date, -3)}&to=${shiftIso(date, 3)}`),
+    enabled: !!projectId,
+  });
+  const marks = Object.fromEntries((days ?? []).map((d) => [d.date, MARK[d.status]]));
   const { refreshing, onRefresh } = usePullToRefresh(refetch);
 
   const isToday = date === isoDay(new Date());
@@ -51,6 +68,8 @@ export default function MembersTab() {
   const canTick = isToday && myWorkers.length > 0;
   const canSend = isToday && (wf?.myRole === 'MAIN_CONTRACTOR' || wf?.myRole === 'SUB_CONTRACTOR');
   const canManage = wf?.myRole === 'OWNER' || wf?.myRole === 'MAIN_CONTRACTOR';
+  const canDeclare = wf?.myRole === 'MAIN_CONTRACTOR' || (wf?.teams ?? []).some((t) => t.isMine && !t.isMain);
+  const labor = wf?.labor;
 
   useEffect(() => {
     if (!myWorkers.length) return;
@@ -71,7 +90,10 @@ export default function MembersTab() {
   const absent = canTick ? total - present : (wf?.absent ?? 0);
   const report = wf?.report;
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['workforce', projectId] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['workforce', projectId] });
+    qc.invalidateQueries({ queryKey: ['workforce-days', projectId] });
+  };
 
   const send = useMutation({
     mutationFn: () =>
@@ -93,16 +115,22 @@ export default function MembersTab() {
       setPhotos([]);
       invalidate();
       if (status === 'queued') Alert.alert('Đã lưu tạm', 'Không có mạng — sẽ tự gửi khi có sóng trở lại.');
-      else Alert.alert('Đã gửi', 'Báo cáo nhân công đã gửi cho chủ đầu tư.');
+      else Alert.alert('Đã chấm công', 'Đã gửi chấm công hôm nay cho chủ nhà.');
     },
     onError: (e) => driveError(e, 'Chưa gửi được'),
   });
 
   const takePhoto = async () => {
+    // Chỉ mở camera (không chọn từ thư viện) — ảnh phải chụp tại công trình, kèm giờ + GPS.
     const res = await launchCamera({ mediaType: 'photo', quality: 0.6 });
     const a = res.assets?.[0];
     if (res.didCancel || !a?.uri) return;
-    setPhotos((prev) => [...prev, { uri: a.uri!, contentType: a.type ?? 'image/jpeg' }]);
+    const takenAt = new Date().toISOString();
+    setLocating(true);
+    const fix = await currentFix();
+    setLocating(false);
+    setPhotos((prev) => [...prev, { uri: a.uri!, contentType: a.type ?? 'image/jpeg', takenAt, ...(fix ?? {}) }]);
+    if (!fix) Alert.alert('Chưa lấy được GPS', 'Ảnh vẫn gửi được nhưng không có vị trí. Bật định vị cho ứng dụng để chủ nhà thấy ảnh chụp tại công trình.');
   };
 
   const submit = () => {
@@ -116,21 +144,49 @@ export default function MembersTab() {
   return (
     <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
       <View style={styles.stripWrap}>
-        <DayStrip selectedDate={date} onSelect={setDate} />
+        <DayStrip selectedDate={date} onSelect={setDate} marks={marks} />
       </View>
 
       <View style={{ padding: 16 }}>
         <View style={styles.metricRow}>
           <Metric value={present} label="Có mặt" color={colors.primary} />
           <Metric value={absent} label="Vắng" color={colors.danger} />
-          <Metric value={total} label="Tổng" color={colors.primary} />
+          <Metric value={total} label="Khai báo" color={colors.primary} />
           <Metric value={report?.photos.length ?? 0} label="Ảnh" color="#2563EB" icon="📷 " />
+        </View>
+
+        {labor && labor.hasPolicy && labor.status === 'OFF' && (
+          <View style={[styles.laborBox, styles.laborOff]}>
+            <Text style={styles.laborOffText}>Ngày nghỉ — không tính thiếu thợ</Text>
+          </View>
+        )}
+        {labor && labor.hasPolicy && labor.status !== 'OFF' && labor.min > 0 && (total > 0 || report) && (
+          <View style={[styles.laborBox, present >= labor.min ? styles.laborOk : styles.laborShort]}>
+            <Feather name={present >= labor.min ? 'check-circle' : 'alert-triangle'} size={16} color={present >= labor.min ? colors.primary : colors.danger} />
+            <Text style={[styles.laborText, { color: present >= labor.min ? colors.primary : colors.danger }]}>
+              {present >= labor.min ? `Đủ thợ — ${present}/${labor.min} tối thiểu` : `Thiếu ${labor.min - present} thợ — ${present}/${labor.min} tối thiểu`}
+            </Text>
+            <Feather name="lock" size={13} color={colors.textMuted} />
+          </View>
+        )}
+        {labor && !labor.hasPolicy && (
+          <Text style={styles.hint}>Chủ nhà chưa đặt số thợ tối thiểu.</Text>
+        )}
+        <View style={styles.linkRow}>
+          <TouchableOpacity style={styles.linkBtn} onPress={() => router.push(`/workforce-policy/${projectId}`)}>
+            <Feather name="lock" size={13} color={colors.text} />
+            <Text style={styles.linkText}>Số thợ tối thiểu</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.linkBtn} onPress={() => router.push(`/workforce-summary/${projectId}?date=${date}`)}>
+            <Feather name="bar-chart-2" size={13} color={colors.text} />
+            <Text style={styles.linkText}>Tổng hợp nhân công</Text>
+          </TouchableOpacity>
         </View>
 
         {report && (
           <View style={styles.sentBar}>
             <Feather name="check-circle" size={16} color={colors.primary} />
-            <Text style={styles.sentText}>Đã gửi cho chủ đầu tư</Text>
+            <Text style={styles.sentText}>Đã xác nhận chấm công</Text>
             <Text style={styles.sentTime}>{hhmm(report.sentAt)}</Text>
           </View>
         )}
@@ -138,7 +194,13 @@ export default function MembersTab() {
         {isLoading && <LoadingView />}
         {isError && <ErrorView error={error} onRetry={refetch} />}
         {wf && wf.teams.length === 0 && (
-          <Text style={styles.empty}>Chưa có đội thợ nào. Mời đội trưởng qua "+ Thêm thành viên mới".</Text>
+          <Text style={styles.empty}>Chưa có thợ nào. {canDeclare ? 'Bấm "Khai báo thợ" để thêm.' : 'Mời đội trưởng qua "+ Thêm thành viên mới".'}</Text>
+        )}
+        {canDeclare && (
+          <TouchableOpacity style={styles.declareBtn} onPress={() => router.push(`/worker-new/${projectId}`)}>
+            <Feather name="user-plus" size={15} color={colors.primary} />
+            <Text style={styles.declareText}>Khai báo thợ</Text>
+          </TouchableOpacity>
         )}
 
         {canTick && <Text style={styles.section}>Tick chọn nhân công có mặt</Text>}
@@ -154,7 +216,7 @@ export default function MembersTab() {
                 <Text style={styles.avatar}>{initials(t.leader.name)}</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.workerName}>{t.leader.name}</Text>
-                  <Text style={styles.workerRole}>Đội trưởng — {t.teamTypeLabel}</Text>
+                  <Text style={styles.workerRole}>{t.isMain ? 'Chủ thầu' : `Đội trưởng — ${t.teamTypeLabel}`}</Text>
                 </View>
               </View>
               {t.workers.map((w) => {
@@ -182,7 +244,13 @@ export default function MembersTab() {
                       <Text style={[styles.workerRole, !on && { color: colors.danger }]}>
                         {!on
                           ? `Vắng${reason ? ` — ${reason}` : ''}`
-                          : `Thợ — ${t.teamTypeLabel}`}
+                          : [
+                              ROLE_LABEL[w.workerRole ?? ''] ?? 'Thợ',
+                              w.trades?.length ? w.trades.map(tradeLabel).join(', ') : t.teamTypeLabel,
+                              w.idLast4 ? `CCCD •••${w.idLast4}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                       </Text>
                       {editable && !on && (
                         <TextInput
@@ -205,22 +273,29 @@ export default function MembersTab() {
           {report?.photos.map((p) => (
             <View key={p.id} style={styles.photoCell}>
               <Image source={{ uri: mediaThumbUrl(p.objectKey) }} style={styles.photo} contentFit="cover" />
-              <Text style={styles.photoTime}>{hhmm(p.createdAt)}</Text>
+              <Text style={styles.photoTime}>
+                {hhmm(p.takenAt ?? p.createdAt)} {p.hasGps ? '· GPS' : '· không GPS'}
+              </Text>
             </View>
           ))}
           {photos.map((p, i) => (
             <View key={`new-${i}`} style={styles.photoCell}>
               <Image source={{ uri: p.uri }} style={styles.photo} contentFit="cover" />
+              <Text style={styles.photoTime}>
+                {p.takenAt ? hhmm(p.takenAt) : ''} {p.lat != null ? '· GPS' : '· không GPS'}
+              </Text>
             </View>
           ))}
           {canSend && (
-            <TouchableOpacity style={[styles.photo, styles.addPhoto]} onPress={takePhoto}>
-              <Feather name="camera" size={22} color={colors.primary} />
+            <TouchableOpacity style={[styles.photo, styles.addPhoto]} onPress={takePhoto} disabled={locating}>
+              {locating ? <ActivityIndicator color={colors.primary} /> : <Feather name="camera" size={22} color={colors.primary} />}
             </TouchableOpacity>
           )}
         </View>
         {canSend && (
-          <Text style={styles.hint}>Chụp ảnh toàn cảnh nhân công đang làm việc tại công trình. Bắt buộc ít nhất 1 ảnh.</Text>
+          <Text style={styles.hint}>
+            Chụp trong app ảnh toàn cảnh nhân công tại công trình (ghi giờ + GPS). Bắt buộc ít nhất 1 ảnh. Hạn chấm công {labor?.deadline ?? '09:00'}.
+          </Text>
         )}
 
         <View style={styles.totalRow}>
@@ -236,12 +311,12 @@ export default function MembersTab() {
               {send.isPending ? (
                 <ActivityIndicator color="#fff" />
               ) : (
-                <Text style={styles.sendText}>{report ? 'Gửi lại báo cáo nhân công cho chủ đầu tư' : 'Gửi báo cáo nhân công cho chủ đầu tư'}</Text>
+                <Text style={styles.sendText}>{report ? 'Xác nhận lại chấm công' : 'Xác nhận chấm công'}</Text>
               )}
             </TouchableOpacity>
             <View style={styles.telegramNote}>
               <Feather name="send" size={13} color="#2563EB" />
-              <Text style={styles.telegramText}>Tự động gửi Telegram + thông báo cho chủ nhà khi nhấn gửi</Text>
+              <Text style={styles.telegramText}>Tự động báo chủ nhà khi xác nhận; thiếu thợ so với mức tối thiểu thì báo ngay</Text>
             </View>
           </>
         )}
@@ -345,5 +420,37 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   telegramText: { fontSize: 12, color: '#2563EB', flex: 1 },
+  laborBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderRadius: 10, padding: 12, marginTop: 12 },
+  laborOk: { borderColor: '#86EFAC', backgroundColor: colors.primaryLight },
+  laborShort: { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
+  laborOff: { borderColor: '#E5E7EB', backgroundColor: '#F9FAFB' },
+  laborText: { flex: 1, fontSize: 14, fontWeight: '800' },
+  laborOffText: { fontSize: 13, color: colors.textMuted, fontWeight: '600' },
+  linkRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  linkBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#E5E5E5',
+    borderRadius: 10,
+    paddingVertical: 9,
+  },
+  linkText: { fontSize: 12, fontWeight: '700', color: colors.text },
+  declareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderStyle: 'dashed',
+    borderRadius: 10,
+    paddingVertical: 10,
+    marginTop: 14,
+  },
+  declareText: { color: colors.primary, fontWeight: '700', fontSize: 14 },
   addMember: { textAlign: 'center', color: colors.textMuted, fontWeight: '700', marginTop: 18, paddingVertical: 8 },
 });

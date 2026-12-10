@@ -69,6 +69,12 @@ export function resolveNotificationRoute(n: Notification): string | null {
       return projectId ? `/project/${projectId}/reports` : null;
     case 'REPORT_MONTHLY':
       return projectId ? `/report-month/${projectId}${typeof data.month === 'string' ? `?month=${data.month}` : ''}` : null;
+    case 'WORKFORCE_SHORT':
+    case 'WORKFORCE_LATE':
+    case 'WORKFORCE_SUMMARY':
+      return projectId ? `/workforce-summary/${projectId}${typeof data.date === 'string' ? `?date=${data.date}` : ''}` : null;
+    case 'WORKFORCE_POLICY':
+      return projectId ? `/workforce-policy/${projectId}` : null;
     case 'DAILY_PROGRESS_REMINDER':
       return projectId ? `/project/${projectId}` : null;
 

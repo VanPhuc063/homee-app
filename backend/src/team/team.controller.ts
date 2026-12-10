@@ -5,22 +5,50 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
+  UploadedFile,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { IsArray, IsBoolean, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AuthGuard, AuthUser, CurrentUser } from '../auth/auth.guard';
-import { TeamService } from './team.service';
+import { PhotoMeta, TeamService } from './team.service';
+import { WorkforcePolicyService } from './workforce-policy.service';
 
 const uploadOptions = { storage: memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } };
 
 class AddWorkerDto {
   @IsString() name: string;
+}
+
+/** multipart: trades gửi dạng JSON string hoặc nhiều field trùng tên. */
+class DeclareWorkerDto {
+  @IsString() name: string;
+  @IsString() idNumber: string;
+  @IsIn(['LEADER', 'MAIN', 'HELPER']) workerRole: string;
+  @IsOptional() trades?: string | string[];
+  @IsOptional() consent?: string | boolean;
+}
+
+class PolicyDto {
+  @Type(() => Number) @IsInt() minWorkers: number;
+  @IsOptional() @IsObject() phaseMins?: Record<string, number | null>;
+  @IsArray() @Type(() => Number) @IsInt({ each: true }) workDays: number[];
+  @IsString() deadline: string;
+  @IsBoolean() notifyShort: boolean;
+  @IsBoolean() notifyLate: boolean;
+  @IsBoolean() dailySummary: boolean;
+  @IsOptional() @IsString() pin?: string;
+  @IsOptional() @IsString() newPin?: string;
+}
+
+class PinDto {
+  @IsString() pin: string;
 }
 
 class AttendanceEntryDto {
@@ -45,7 +73,57 @@ class SubmitReportDto {
 @UseGuards(AuthGuard)
 @Controller()
 export class TeamController {
-  constructor(private team: TeamService) {}
+  constructor(
+    private team: TeamService,
+    private policy: WorkforcePolicyService,
+  ) {}
+
+  @Post('projects/:id/workers')
+  @UseInterceptors(FileInterceptor('idPhoto', uploadOptions))
+  declareWorker(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: DeclareWorkerDto,
+    @UploadedFile() idPhoto?: Express.Multer.File,
+  ) {
+    let trades: string[] = [];
+    if (Array.isArray(dto.trades)) trades = dto.trades;
+    else if (typeof dto.trades === 'string') {
+      try {
+        const v = JSON.parse(dto.trades);
+        trades = Array.isArray(v) ? v : [String(v)];
+      } catch {
+        trades = [dto.trades];
+      }
+    }
+    const consent = dto.consent === true || dto.consent === 'true' || dto.consent === '1';
+    return this.team.declareWorker(id, user.sub, { ...dto, trades, consent }, idPhoto);
+  }
+
+  @Get('projects/:id/workforce-policy')
+  getPolicy(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.policy.get(id, user.sub);
+  }
+
+  @Put('projects/:id/workforce-policy')
+  savePolicy(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: PolicyDto) {
+    return this.policy.save(id, user.sub, dto);
+  }
+
+  @Post('projects/:id/workforce-policy/verify-pin')
+  verifyPin(@Param('id') id: string, @CurrentUser() user: AuthUser, @Body() dto: PinDto) {
+    return this.policy.verifyPin(id, user.sub, dto.pin);
+  }
+
+  @Get('projects/:id/workforce/days')
+  laborDays(@Param('id') id: string, @CurrentUser() user: AuthUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.policy.daysFor(id, user.sub, from, to);
+  }
+
+  @Get('projects/:id/workforce/summary')
+  laborSummary(@Param('id') id: string, @CurrentUser() user: AuthUser, @Query('date') date?: string) {
+    return this.policy.summary(id, user.sub, date);
+  }
 
   @Get('projects/:id/teams')
   overview(@Param('id') id: string, @CurrentUser() user: AuthUser) {
@@ -98,7 +176,19 @@ export class TeamController {
 
   @Post('projects/:id/workforce/report')
   @UseInterceptors(FilesInterceptor('files', 8, uploadOptions))
-  sendWorkforceReport(@Param('id') id: string, @CurrentUser() user: AuthUser, @UploadedFiles() files: Express.Multer.File[]) {
-    return this.team.sendWorkforceReport(id, user.sub, files);
+  sendWorkforceReport(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body('meta') metaRaw?: string,
+  ) {
+    let meta: PhotoMeta[] = [];
+    try {
+      const v = metaRaw ? JSON.parse(metaRaw) : [];
+      if (Array.isArray(v)) meta = v;
+    } catch {
+      /* ảnh vẫn nhận, chỉ thiếu GPS */
+    }
+    return this.team.sendWorkforceReport(id, user.sub, files, meta);
   }
 }

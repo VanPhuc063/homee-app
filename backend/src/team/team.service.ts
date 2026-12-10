@@ -1,11 +1,35 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EvidenceType } from '@prisma/client';
 import { DriveStorageService } from '../google-drive/drive-storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { createHash } from 'crypto';
+import { encryptToken } from '../google-drive/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { isValidDate, vnDate } from '../zalo/report-day.util';
+import { WorkforcePolicyService } from './workforce-policy.service';
 
-function toDateOnly(date: Date): Date {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+/** Ngày VN dạng Date 00:00 UTC — khớp TeamAttendance.date / WorkforceReport.date. Trước đây dùng
+ * ngày UTC nên chấm công trước 07:00 sáng bị ghi sang ngày hôm trước. */
+function vnToday(): Date {
+  return new Date(`${vnDate()}T00:00:00.000Z`);
+}
+
+export const WORKER_ROLES = ['LEADER', 'MAIN', 'HELPER'] as const;
+export const WORKER_ROLE_LABEL: Record<string, string> = { LEADER: 'Đội trưởng', MAIN: 'Thợ chính', HELPER: 'Thợ phụ' };
+
+export interface DeclareWorkerInput {
+  name: string;
+  idNumber: string;
+  workerRole: string;
+  trades: string[];
+  consent: boolean;
+}
+
+export interface PhotoMeta {
+  lat?: number | null;
+  lng?: number | null;
+  accuracy?: number | null;
+  takenAt?: string | null;
 }
 
 const TEAM_TYPE_LABEL: Record<string, string> = {
@@ -17,6 +41,8 @@ const TEAM_TYPE_LABEL: Record<string, string> = {
   CUA_NHOM: 'Cửa nhôm',
   KHAC: 'Khác',
 };
+const teamLabel = (m: { role: string; teamType: string | null }) =>
+  m.role === 'MAIN_CONTRACTOR' ? 'Thầu chính' : TEAM_TYPE_LABEL[m.teamType as string] ?? 'Khác';
 
 /**
  * Quản lý đội thợ theo Requirements v2.1 §4.5.3-4.5.4 — "đội trưởng" là 1 ProjectMember role
@@ -30,6 +56,7 @@ export class TeamService {
     private prisma: PrismaService,
     private driveStorage: DriveStorageService,
     private notifications: NotificationsService,
+    private policy: WorkforcePolicyService,
   ) {}
 
   private async requireMember(projectId: string, userId: string) {
@@ -44,6 +71,8 @@ export class TeamService {
    * roster/điểm danh của đội trưởng khác. */
   private async requireOwnTeam(projectId: string, userId: string) {
     const member = await this.requireMember(projectId, userId);
+    // Thầu chính cũng có "đội" của mình (thợ do chính thầu khai báo — Nhóm A · 2).
+    if (member.role === 'MAIN_CONTRACTOR') return member;
     if (member.role !== 'SUB_CONTRACTOR' || !member.teamType) {
       throw new ForbiddenException('Bạn không phải đội trưởng của đội nào trong dự án này');
     }
@@ -65,7 +94,7 @@ export class TeamService {
       },
     });
 
-    const today = toDateOnly(new Date());
+    const today = vnToday();
     const result = [];
     for (const leader of leaders) {
       const workerIds = leader.teamWorkers.map((w) => w.id);
@@ -103,7 +132,7 @@ export class TeamService {
   /** Màn của chính đội trưởng — roster + điểm danh hôm nay + báo cáo hôm nay (nếu đã gửi). */
   async myTeam(projectId: string, userId: string) {
     const member = await this.requireOwnTeam(projectId, userId);
-    const today = toDateOnly(new Date());
+    const today = vnToday();
     const workers = await this.prisma.teamWorker.findMany({
       where: { projectMemberId: member.id, active: true },
       include: { attendance: { where: { date: today } } },
@@ -115,7 +144,7 @@ export class TeamService {
     });
     return {
       teamType: member.teamType,
-      teamTypeLabel: TEAM_TYPE_LABEL[member.teamType as string],
+      teamTypeLabel: teamLabel(member),
       workers: workers.map((w) => ({
         id: w.id,
         name: w.name,
@@ -132,6 +161,63 @@ export class TeamService {
     return this.prisma.teamWorker.create({
       data: { projectMemberId: member.id, name: name.trim() },
     });
+  }
+
+  /** Nhóm A · 2 — khai báo thợ 1 lần: họ tên, CCCD 12 số (mã hoá, chặn trùng trong công trình),
+   * vai trò, hạng mục, ảnh CCCD (tuỳ chọn, lưu Drive chủ nhà, không chia sẻ link). */
+  async declareWorker(
+    projectId: string,
+    userId: string,
+    dto: DeclareWorkerInput,
+    idPhoto?: { originalname: string; mimetype: string; buffer: Buffer },
+  ) {
+    const member = await this.requireOwnTeam(projectId, userId);
+    const name = dto.name?.trim();
+    if (!name) throw new BadRequestException('Cần nhập họ tên thợ');
+    const idNumber = (dto.idNumber ?? '').replace(/\s/g, '');
+    if (!/^0\d{11}$/.test(idNumber)) throw new BadRequestException('Số CCCD phải đủ 12 chữ số, bắt đầu bằng 0');
+    if (!WORKER_ROLES.includes(dto.workerRole as (typeof WORKER_ROLES)[number])) throw new BadRequestException('Chọn vai trò của thợ');
+    const trades = [...new Set((dto.trades ?? []).map((t) => String(t).trim()).filter(Boolean))].slice(0, 12);
+    if (!trades.length) throw new BadRequestException('Chọn ít nhất 1 hạng mục thợ làm');
+    if (!dto.consent) throw new BadRequestException('Cần xác nhận thợ đồng ý cung cấp CCCD');
+
+    const idHash = createHash('sha256').update(`${projectId}:${idNumber}`).digest('hex');
+    const dup = await this.prisma.teamWorker.findFirst({
+      where: { idHash, active: true, leader: { projectId } },
+      select: { name: true },
+    });
+    if (dup) throw new ConflictException(`CCCD này đã khai báo cho thợ "${dup.name}" trong công trình`);
+
+    let idPhotoKey: string | undefined;
+    if (idPhoto) {
+      const project = await this.prisma.project.findUnique({ where: { id: projectId } });
+      if (project?.driveAccountId) {
+        const up = await this.driveStorage.uploadToProjectPhase(
+          project.driveAccountId,
+          project.name,
+          'Nhân công',
+          `cccd-${idNumber.slice(-4)}-${Date.now()}.jpg`,
+          idPhoto.mimetype,
+          idPhoto.buffer,
+        );
+        idPhotoKey = up.fileId;
+      }
+    }
+
+    const w = await this.prisma.teamWorker.create({
+      data: {
+        projectMemberId: member.id,
+        name,
+        idNumberEnc: encryptToken(idNumber),
+        idLast4: idNumber.slice(-4),
+        idHash,
+        workerRole: dto.workerRole,
+        trades,
+        idPhotoKey,
+        consentAt: new Date(),
+      },
+    });
+    return { id: w.id, name: w.name, idLast4: w.idLast4, workerRole: w.workerRole, trades: w.trades, hasIdPhoto: !!idPhotoKey };
   }
 
   async removeWorker(workerId: string, userId: string) {
@@ -166,7 +252,7 @@ export class TeamService {
       select: { id: true },
     });
     const validIds = new Set(workers.map((w) => w.id));
-    const today = toDateOnly(new Date());
+    const today = vnToday();
 
     await this.prisma.$transaction(
       entries
@@ -205,7 +291,7 @@ export class TeamService {
     const project = await this.prisma.project.findUnique({ where: { id: projectId } });
     if (!project) throw new NotFoundException();
 
-    const today = toDateOnly(new Date());
+    const today = vnToday();
     const report = await this.prisma.teamDailyReport.upsert({
       where: { projectMemberId_date: { projectMemberId: member.id, date: today } },
       create: {
@@ -272,9 +358,17 @@ export class TeamService {
    */
   async workforce(projectId: string, userId: string, dateIso?: string) {
     const actor = await this.requireMember(projectId, userId);
-    const date = toDateOnly(dateIso ? new Date(dateIso) : new Date());
+    const dateStr = isValidDate(dateIso) ? dateIso : vnDate();
+    const date = new Date(`${dateStr}T00:00:00.000Z`);
     const leaders = await this.prisma.projectMember.findMany({
-      where: { projectId, role: 'SUB_CONTRACTOR', teamType: { not: null } },
+      where: {
+        projectId,
+        OR: [
+          { role: 'SUB_CONTRACTOR', teamType: { not: null } },
+          { role: 'MAIN_CONTRACTOR', teamWorkers: { some: { active: true } } },
+          ...(actor.role === 'MAIN_CONTRACTOR' ? [{ id: actor.id }] : []),
+        ],
+      },
       include: {
         user: { select: { id: true, name: true } },
         teamWorkers: { where: { active: true }, include: { attendance: { where: { date } } }, orderBy: { createdAt: 'asc' } },
@@ -284,12 +378,16 @@ export class TeamService {
     const teams = leaders.map((l) => ({
       memberId: l.id,
       teamType: l.teamType,
-      teamTypeLabel: TEAM_TYPE_LABEL[l.teamType as string],
+      teamTypeLabel: teamLabel(l),
+      isMain: l.role === 'MAIN_CONTRACTOR',
       leader: l.user,
       isMine: l.userId === userId || actor.role === 'MAIN_CONTRACTOR',
       workers: l.teamWorkers.map((w) => ({
         id: w.id,
         name: w.name,
+        workerRole: w.workerRole,
+        trades: w.trades,
+        idLast4: w.idLast4,
         present: w.attendance[0]?.present ?? null,
         absenceReason: w.attendance[0]?.absenceReason ?? null,
       })),
@@ -299,9 +397,18 @@ export class TeamService {
       where: { projectId_date: { projectId, date } },
       include: { photos: { orderBy: { createdAt: 'asc' } } },
     });
+    const [day] = await this.policy.days(projectId, dateStr, dateStr);
+    const pol = await this.prisma.workforcePolicy.findUnique({ where: { projectId } });
     return {
       date,
       myRole: actor.role,
+      myMemberId: actor.id,
+      labor: {
+        status: day.status,
+        min: day.min,
+        hasPolicy: !!pol,
+        deadline: pol?.deadline ?? '09:00',
+      },
       present: all.filter((w) => w.present === true).length,
       absent: all.filter((w) => w.present === false).length,
       total: all.length,
@@ -310,7 +417,13 @@ export class TeamService {
         sentAt: report.sentAt,
         presentCount: report.presentCount,
         totalCount: report.totalCount,
-        photos: report.photos.map((p) => ({ id: p.id, objectKey: p.objectKey, createdAt: p.createdAt })),
+        photos: report.photos.map((p) => ({
+          id: p.id,
+          objectKey: p.objectKey,
+          createdAt: p.createdAt,
+          takenAt: p.takenAt,
+          hasGps: p.lat !== null && p.lng !== null,
+        })),
       },
     };
   }
@@ -319,7 +432,12 @@ export class TeamService {
    * Gửi báo cáo nhân công hôm nay cho chủ đầu tư (mockup 21) — bắt buộc ≥1 ảnh tại công trình.
    * Thầu chính hoặc đội trưởng gửi; tự động báo Telegram + push cho chủ nhà.
    */
-  async sendWorkforceReport(projectId: string, userId: string, files: { originalname: string; mimetype: string; buffer: Buffer }[]) {
+  async sendWorkforceReport(
+    projectId: string,
+    userId: string,
+    files: { originalname: string; mimetype: string; buffer: Buffer }[],
+    meta: PhotoMeta[] = [],
+  ) {
     const member = await this.requireMember(projectId, userId);
     if (member.role !== 'MAIN_CONTRACTOR' && member.role !== 'SUB_CONTRACTOR') {
       throw new ForbiddenException('Chỉ nhà thầu/đội trưởng gửi báo cáo nhân công');
@@ -345,24 +463,40 @@ export class TeamService {
       keys.push(uploaded.fileId);
     }
 
-    const date = toDateOnly(new Date());
+    const date = vnToday();
     const counts = await this.workforce(projectId, userId);
+    const { min } = await this.policy.currentMin(projectId);
     const report = await this.prisma.workforceReport.upsert({
       where: { projectId_date: { projectId, date } },
-      create: { projectId, date, sentById: userId, presentCount: counts.present, totalCount: counts.total },
-      update: { sentById: userId, sentAt: new Date(), presentCount: counts.present, totalCount: counts.total },
+      create: { projectId, date, sentById: userId, presentCount: counts.present, totalCount: counts.total, minRequired: min || null },
+      update: { sentById: userId, sentAt: new Date(), presentCount: counts.present, totalCount: counts.total, minRequired: min || null },
     });
-    await this.prisma.workforceReportPhoto.createMany({ data: keys.map((objectKey) => ({ reportId: report.id, objectKey })) });
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    await this.prisma.workforceReportPhoto.createMany({
+      data: keys.map((objectKey, i) => {
+        const m = meta[i] ?? {};
+        const takenAt = m.takenAt ? new Date(m.takenAt) : null;
+        return {
+          reportId: report.id,
+          objectKey,
+          lat: num(m.lat),
+          lng: num(m.lng),
+          accuracy: num(m.accuracy),
+          takenAt: takenAt && !isNaN(takenAt.getTime()) ? takenAt : null,
+        };
+      }),
+    });
 
     const owner = await this.prisma.projectMember.findFirst({ where: { projectId, role: 'OWNER' } });
     if (owner) {
       await this.notifications.notifyUser(owner.userId, {
-        title: 'Báo cáo nhân công hôm nay',
-        body: `${project.name}: ${counts.present}/${counts.total} người có mặt, kèm ${keys.length} ảnh tại công trình.`,
+        title: 'Thầu đã chấm công hôm nay',
+        body: `${project.name}: ${counts.present}/${counts.total} người có mặt${min ? ` (tối thiểu ${min})` : ''}, kèm ${keys.length} ảnh tại công trình.`,
         type: 'WORKFORCE_REPORT',
         data: { projectId },
       });
     }
+    await this.policy.afterCheckIn(projectId, project.name, vnDate(), counts.present, min);
     return this.workforce(projectId, userId);
   }
 }

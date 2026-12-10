@@ -10,7 +10,8 @@ import { api, sendWorkforceReport, uploadEvidence, uploadMaterialLog } from '@/a
  * mục bền của app — camera để file ở cache, có thể bị dọn) và tự gửi lại khi app mở/quay lại
  * foreground. Lỗi nghiệp vụ (không quyền, hết hạn...) thì báo ngay, không xếp hàng.
  */
-type File = { uri: string; contentType: string };
+/** lat/lng/takenAt: ảnh chấm công (Nhóm A · 3) — giờ chụp + GPS lúc chụp, gửi kèm khi có mạng lại. */
+type File = { uri: string; contentType: string; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string };
 export type Job =
   | { kind: 'evidence'; stepId: string; file: File }
   | { kind: 'material'; projectId: string; dto: Parameters<typeof uploadMaterialLog>[1]; files: File[] }
