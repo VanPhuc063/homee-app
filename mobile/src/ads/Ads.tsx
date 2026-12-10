@@ -179,7 +179,7 @@ export function SponsoredBanner() {
 export function PromoBanner() {
   const router = useRouter();
   return (
-    <TouchableOpacity style={styles.promo} onPress={() => router.push('/subscription/owner')} activeOpacity={0.85}>
+    <TouchableOpacity style={styles.promo} onPress={() => router.push('/subscription')} activeOpacity={0.85}>
       <Text style={styles.promoTag}>Khuyến mãi</Text>
       <Feather name="send" size={26} color={colors.primary} />
       <View style={{ flex: 1 }}>

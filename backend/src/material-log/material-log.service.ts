@@ -35,10 +35,26 @@ export class MaterialLogService {
     return member;
   }
 
-  /** Thầu chính luôn thấy giá. Hợp đồng khoán nhân công (NHAN_CONG): chủ nhà tự mua vật tư nên
-   * chủ nhà cũng thấy giá (review 10.6 #4). */
-  private canSeePrice(role: string, contractType?: string): boolean {
-    return role === 'MAIN_CONTRACTOR' || (role === 'OWNER' && contractType === 'NHAN_CONG');
+  /**
+   * Ai được nhập/xem đơn giá vật tư (tài liệu yêu cầu 10/12/2026): đơn giá CHỈ tồn tại khi công
+   * trình do chủ thầu đăng ký, và chỉ chủ thầu thấy. Công trình chủ nhà đăng ký thì không ai có ô
+   * đơn giá. Dự án cũ chưa có người đăng ký (billingOwnerId) giữ quy tắc cũ: thầu chính luôn thấy;
+   * hợp đồng khoán nhân công thì chủ nhà cũng thấy.
+   */
+  private async canSeePrice(projectId: string, role: string): Promise<boolean> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { contractType: true, billingOwnerId: true },
+    });
+    if (!project?.billingOwnerId) {
+      return role === 'MAIN_CONTRACTOR' || (role === 'OWNER' && project?.contractType === 'NHAN_CONG');
+    }
+    if (role !== 'MAIN_CONTRACTOR') return false;
+    const registrant = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: project.billingOwnerId } },
+      select: { role: true },
+    });
+    return registrant?.role === 'MAIN_CONTRACTOR';
   }
 
   /** Thầu nhập vật tư; chủ nhà cũng nhập được (khoán nhân công, hoặc góp vật tư dù trọn gói). */
@@ -94,8 +110,7 @@ export class MaterialLogService {
   /** Nhật ký vật tư cho 1 ngày cụ thể — mặc định hôm nay. */
   async getDailyLog(projectId: string, userId: string, dateStr?: string) {
     const member = await this.requireMember(projectId, userId);
-    const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { contractType: true } });
-    const canSeePrice = this.canSeePrice(member.role, project?.contractType);
+    const canSeePrice = await this.canSeePrice(projectId, member.role);
     const canSeeNotes = this.canSeeNotes(member.role);
     const day = toDateOnly(dateStr ? new Date(dateStr) : new Date());
 
@@ -163,7 +178,6 @@ export class MaterialLogService {
     files: { originalname: string; mimetype: string; buffer: Buffer }[],
   ) {
     const member = await this.requireMember(projectId, userId);
-    const proj = await this.prisma.project.findUnique({ where: { id: projectId }, select: { contractType: true } });
     if (!this.canAdd(member.role)) {
       throw new ForbiddenException('Chỉ thầu mới báo cáo vật tư');
     }
@@ -200,7 +214,7 @@ export class MaterialLogService {
     const reportDate = toDateOnly(dto.date ? new Date(dto.date) : new Date());
     // Chỉ MAIN_CONTRACTOR mới lưu đơn giá — đội trưởng (SUB_CONTRACTOR) báo cáo số lượng vật tư
     // dùng, không phải người trả tiền nên không có khái niệm "đơn giá của tôi" ở đây.
-    const unitPrice = this.canSeePrice(member.role, proj?.contractType) ? dto.unitPrice : undefined;
+    const unitPrice = (await this.canSeePrice(projectId, member.role)) ? dto.unitPrice : undefined;
 
     // Upload hết ảnh/hóa đơn lên Drive TRƯỚC khi ghi bất kỳ record nào — tránh để lại 1 dòng
     // "đã báo cáo vật tư" mồ côi không có ảnh chứng từ nếu Drive lỗi giữa chừng (hết quyền truy
@@ -278,11 +292,10 @@ export class MaterialLogService {
     dto: { name?: string; quantity?: number; unit?: string; unitPrice?: number; note?: string },
   ) {
     const before = await this.requireOwnRecentEntry(materialId, userId);
-    const [member, proj] = await Promise.all([
-      this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId: before.projectId, userId } } }),
-      this.prisma.project.findUnique({ where: { id: before.projectId }, select: { contractType: true } }),
-    ]);
-    const mayPrice = !!member && this.canSeePrice(member.role, proj?.contractType);
+    const member = await this.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: before.projectId, userId } },
+    });
+    const mayPrice = !!member && (await this.canSeePrice(before.projectId, member.role));
     if (dto.note != null && dto.note.length > 500) {
       throw new BadRequestException('Ghi chú tối đa 500 ký tự');
     }

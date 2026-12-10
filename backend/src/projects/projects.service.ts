@@ -116,11 +116,12 @@ export class ProjectsService {
       where: {
         userId,
         status: 'ACTIVE',
-        plan: { in: ['CONTRACTOR_MONTHLY', 'CONTRACTOR_10PROJECTS', 'CONTRACTOR_YEARLY'] },
+        plan: { in: ['STANDARD_FIRST_MONTH', 'STANDARD_MONTHLY', 'CONTRACTOR_MONTHLY', 'CONTRACTOR_10PROJECTS', 'CONTRACTOR_YEARLY'] },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
     });
-    if (active.some((s) => s.plan === 'CONTRACTOR_YEARLY')) return;
+    // Bảng giá 10/12/2026: chủ thầu trả 1 gói theo tháng là quản lý nhiều công trình.
+    if (active.some((s) => s.plan === 'CONTRACTOR_YEARLY' || s.plan.startsWith('STANDARD_'))) return;
     const created = await this.prisma.project.count({ where: { billingOwnerId: userId } });
     if (created === 0) return;
     const pack = active.find((s) => s.plan === 'CONTRACTOR_10PROJECTS');

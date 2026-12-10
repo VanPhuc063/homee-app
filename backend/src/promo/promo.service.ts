@@ -3,7 +3,7 @@ import { Prisma, PromoCode, PromoType, SubscriptionPlan } from '@prisma/client';
 import { sanitizeTransferContent } from '../bank-transfer/vietqr';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { isTrialSubscription, PLAN_CATALOG, PROMO_TRIAL_TX_PREFIX } from '../subscription/plan-catalog';
+import { audiencesClash, isTrialSubscription, PLAN_CATALOG, PROMO_TRIAL_TX_PREFIX } from '../subscription/plan-catalog';
 import { PricingService } from './pricing.service';
 
 export interface PromoInput {
@@ -121,7 +121,7 @@ export class PromoService {
     const active = await this.prisma.subscription.findMany({
       where: { userId, status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     });
-    const clash = active.find((s) => PLAN_CATALOG[s.plan].audience === def.audience);
+    const clash = active.find((s) => audiencesClash(PLAN_CATALOG[s.plan].audience, def.audience));
     if (clash) {
       throw new BadRequestException(
         `Bạn đang có gói "${PLAN_CATALOG[clash.plan].label}"${isTrialSubscription(clash.transactionId) ? ' (dùng thử)' : ''} còn hạn`,

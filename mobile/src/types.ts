@@ -2,6 +2,8 @@ export type ProjectRole = 'OWNER' | 'MAIN_CONTRACTOR' | 'SUB_CONTRACTOR' | 'SUPE
 
 /// Gói subscription qua IAP — xem SubscriptionService (backend) + plan-catalog.ts.
 export type SubscriptionPlanId =
+  | 'STANDARD_FIRST_MONTH'
+  | 'STANDARD_MONTHLY'
   | 'OWNER_MONTHLY'
   | 'OWNER_6MONTH'
   | 'OWNER_9MONTH'
@@ -17,7 +19,9 @@ export interface PlanDef {
   priceVnd: number;
   kind: 'SUBSCRIPTION' | 'ONE_TIME';
   durationDays: number | null;
-  audience: 'OWNER' | 'CONTRACTOR' | 'ADDON';
+  audience: 'OWNER' | 'CONTRACTOR' | 'ALL' | 'ADDON';
+  /** Ngừng bán — chỉ còn để hiển thị gói người dùng đang có. */
+  retired?: boolean;
   badge?: 'POPULAR' | 'BEST';
 }
 
@@ -25,12 +29,18 @@ export interface SubscriptionStatus {
   plan: {
     plan: SubscriptionPlanId;
     label: string;
+    startedAt?: string;
     expiresAt: string | null;
     isAutoRenewing: boolean;
     /** Gói trải nghiệm do admin kích hoạt (không qua store) — tự hết hạn. */
     isTrial?: boolean;
+    /** Gói admin tặng (VD bù AI Premium khi tắt AI). */
+    isGift?: boolean;
   } | null;
   aiPremium: boolean;
+  /** Còn được mua giá tháng đầu 79.000đ không (chưa từng trả tiền gói nào). */
+  firstMonthEligible?: boolean;
+  history?: { plan: SubscriptionPlanId; label: string; startedAt: string; expiresAt: string | null; isTrial: boolean; isGift?: boolean }[];
 }
 
 /// Affiliate flat 1 tầng — mọi user đều có mã giới thiệu riêng ngay từ lúc tạo tài khoản, không có

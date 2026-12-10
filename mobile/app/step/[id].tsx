@@ -17,7 +17,7 @@ import {
 import { launchCamera, launchImageLibrary } from '@/imagePicker';
 import { api, approveStepWithEquipmentPhoto, uploadEvidence } from '@/api/client';
 import { ErrorView, LoadingView } from '@/components/StateViews';
-import { useAiUnlocked } from '@/ai/AiLocked';
+import { useAiEnabled, useAiUnlocked } from '@/ai/AiLocked';
 import { AfterReportSheet, useAdsAllowed, useAfterReportSheet } from '@/ads/Ads';
 import { Feather } from '@/components/Feather';
 import { showDriveUploadError } from '@/googleDrive';
@@ -123,13 +123,14 @@ export default function StepDetail() {
 
   const pendingUploads = usePendingUploads();
   const aiUnlocked = useAiUnlocked(project?.id);
+  const aiEnabled = useAiEnabled();
   const sheet = useAfterReportSheet();
   const adsAllowed = useAdsAllowed(myRole);
   const submitStep = useMutation({
     mutationFn: () => api(`/steps/${id}/submit`, { method: 'POST' }),
     onSuccess: async () => {
       refresh();
-      if (!(await sheet.maybeShow(aiUnlocked, adsAllowed))) Alert.alert('Đã gửi báo cáo!', 'Chờ giám sát kiểm tra và duyệt.');
+      if (!(await sheet.maybeShow(aiUnlocked, adsAllowed && !!aiEnabled))) Alert.alert('Đã gửi báo cáo!', 'Chờ giám sát kiểm tra và duyệt.');
     },
     onError: (e) => Alert.alert('Chưa nộp được', (e as Error).message),
   });

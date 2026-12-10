@@ -8,6 +8,7 @@ import {
   ADMIN_TRIAL_TX_PREFIX,
   DEFAULT_TRIAL_DAYS,
   PLAN_CATALOG,
+  audiencesClash,
   isTrialSubscription,
 } from '../subscription/plan-catalog';
 
@@ -181,7 +182,7 @@ export class AdminService {
     const active = await this.prisma.subscription.findMany({
       where: { userId, status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     });
-    const clash = active.find((s) => PLAN_CATALOG[s.plan].audience === def.audience);
+    const clash = active.find((s) => audiencesClash(PLAN_CATALOG[s.plan].audience, def.audience));
     if (clash) {
       throw new BadRequestException(
         `User đang có gói "${PLAN_CATALOG[clash.plan].label}"${

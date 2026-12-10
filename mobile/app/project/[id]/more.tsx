@@ -26,14 +26,8 @@ export default function MoreScreen() {
   const items: { title: string; hint: string; icon: Icon; color: string; tag?: { text: string; color: string }; onPress: () => void }[] = [
     { title: 'Thông tin', hint: 'Kiến thức xây dựng, mẹo hay', icon: 'file-text', color: colors.primary, onPress: () => router.push('/tips') },
     { title: 'Shop vật dụng', hint: 'Sản phẩm xây dựng + link Shopee', icon: 'shopping-cart', color: '#EA580C', onPress: () => router.push('/compare') },
-    {
-      title: 'Affiliate',
-      hint: 'Commission dashboard',
-      icon: 'share-2',
-      color: colors.affiliate,
-      tag: { text: 'Founders', color: colors.affiliate },
-      onPress: () => router.push('/affiliate'),
-    },
+    // Affiliate đã bỏ khỏi menu (tài liệu yêu cầu 10/12/2026). Màn /affiliate vẫn còn để đối soát
+    // hoa hồng cũ; người cần rút tiền liên hệ hỗ trợ.
     ...(canMoney
       ? [
           {

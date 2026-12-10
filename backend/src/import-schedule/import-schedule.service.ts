@@ -3,6 +3,7 @@ import { ContractType } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { STANDARD_TEMPLATE_NAME, templatePhaseAppliesToContract } from '../projects/contract-scope.util';
 import { PlanChangeService } from '../plan-change/plan-change.service';
+import { requireAiEnabled } from '../ai/ai-premium';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectsService } from '../projects/projects.service';
 
@@ -148,6 +149,7 @@ export class ImportScheduleService {
     fileContent: FileContent,
     standardReference: string,
   ): Promise<{ draftPhases: DraftPhase[]; comparison: ImportComparison }> {
+    requireAiEnabled();
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
       throw new BadRequestException('Chưa cấu hình ANTHROPIC_API_KEY trên server');

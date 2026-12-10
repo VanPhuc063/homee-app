@@ -13,12 +13,33 @@ export interface PlanDef {
   kind: 'SUBSCRIPTION' | 'ONE_TIME';
   /// null = vĩnh viễn (AI Premium mua 1 lần).
   durationDays: number | null;
-  audience: 'OWNER' | 'CONTRACTOR' | 'ADDON';
+  /// ALL = dùng chung cho người đăng ký là chủ nhà hoặc chủ thầu (bảng giá 10/12/2026).
+  audience: 'OWNER' | 'CONTRACTOR' | 'ALL' | 'ADDON';
+  /// Ngừng bán: không hiện ở màn mua, không tạo đơn mới. Người đang có gói vẫn dùng đến hết hạn.
+  retired?: boolean;
   /// Nhãn nổi bật tuỳ chọn hiện trên thẻ gói (mobile) — thuần marketing, không ảnh hưởng logic.
   badge?: 'POPULAR' | 'BEST';
 }
 
 export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
+  // Bảng giá 10/12/2026 (tài liệu "Nhật Ký Thi Công — Mockup & yêu cầu"): người đăng ký trả phí,
+  // tháng đầu 79.000đ, từ tháng thứ 2 500.000đ/tháng, trả từng tháng, không ràng buộc.
+  STANDARD_FIRST_MONTH: {
+    productId: 'com.homee.standard.firstmonth',
+    label: 'Tháng đầu — dùng thử',
+    priceVnd: 79_000,
+    kind: 'ONE_TIME',
+    durationDays: 30,
+    audience: 'ALL',
+  },
+  STANDARD_MONTHLY: {
+    productId: 'com.homee.standard.monthly',
+    label: 'Theo tháng',
+    priceVnd: 500_000,
+    kind: 'ONE_TIME',
+    durationDays: 30,
+    audience: 'ALL',
+  },
   OWNER_MONTHLY: {
     productId: 'com.homee.owner.monthly',
     label: 'Chủ nhà — Theo tháng',
@@ -26,6 +47,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'SUBSCRIPTION',
     durationDays: 30,
     audience: 'OWNER',
+    retired: true,
   },
   OWNER_6MONTH: {
     productId: 'com.homee.owner.6month',
@@ -35,6 +57,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     durationDays: 182,
     audience: 'OWNER',
     badge: 'POPULAR',
+    retired: true,
   },
   OWNER_9MONTH: {
     productId: 'com.homee.owner.9month',
@@ -43,6 +66,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'ONE_TIME',
     durationDays: 274,
     audience: 'OWNER',
+    retired: true,
   },
   OWNER_12MONTH: {
     productId: 'com.homee.owner.12month',
@@ -52,6 +76,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'ONE_TIME',
     durationDays: 365,
     audience: 'OWNER',
+    retired: true,
   },
   CONTRACTOR_MONTHLY: {
     productId: 'com.homee.contractor.monthly',
@@ -60,6 +85,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'SUBSCRIPTION',
     durationDays: 30,
     audience: 'CONTRACTOR',
+    retired: true,
   },
   CONTRACTOR_10PROJECTS: {
     productId: 'com.homee.contractor.10projects',
@@ -70,6 +96,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     durationDays: 365,
     audience: 'CONTRACTOR',
     badge: 'BEST',
+    retired: true,
   },
   CONTRACTOR_YEARLY: {
     productId: 'com.homee.contractor.yearly',
@@ -78,6 +105,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'ONE_TIME',
     durationDays: 365,
     audience: 'CONTRACTOR',
+    retired: true,
   },
   AI_PREMIUM: {
     productId: 'com.homee.ai.premium',
@@ -86,6 +114,7 @@ export const PLAN_CATALOG: Record<SubscriptionPlan, PlanDef> = {
     kind: 'ONE_TIME',
     durationDays: null,
     audience: 'ADDON',
+    retired: true,
   },
 };
 
@@ -107,4 +136,15 @@ export const PROMO_TRIAL_TX_PREFIX = 'promo-trial-';
 
 export function isTrialSubscription(transactionId: string): boolean {
   return transactionId.startsWith(ADMIN_TRIAL_TX_PREFIX) || transactionId.startsWith(PROMO_TRIAL_TX_PREFIX);
+}
+
+/** Hai gói có tính là "trùng loại" không (chỉ được có 1 gói còn hạn mỗi loại). */
+export function audiencesClash(a: PlanDef['audience'], b: PlanDef['audience']): boolean {
+  if (a === 'ADDON' || b === 'ADDON') return a === b;
+  return a === b || a === 'ALL' || b === 'ALL';
+}
+
+/** Gói còn bán không (AI Premium còn phụ thuộc công tắc AI). */
+export function planPurchasable(plan: SubscriptionPlan): boolean {
+  return !PLAN_CATALOG[plan]?.retired;
 }
