@@ -1,8 +1,7 @@
 import { useGlobalSearchParams, useRouter } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import * as WebBrowser from 'expo-web-browser';
 import { useQuery } from '@tanstack/react-query';
-import { api, dailyLogExportUrl } from '@/api/client';
+import { api } from '@/api/client';
 import { useAuth } from '@/store/auth';
 import type { Project } from '@/types';
 import { Feather } from '@/components/Feather';
@@ -54,11 +53,11 @@ export default function MoreScreen() {
       onPress: () => router.push(`/drive/${id}`),
     },
     {
-      title: 'Xuất báo cáo PDF',
-      hint: 'Nhật ký thi công đầy đủ, gửi khách hàng/chủ đầu tư',
+      title: 'Báo cáo PDF hằng tuần',
+      hint: 'Tự xuất 21:30 thứ Bảy, lưu Drive chủ nhà · nhật ký thi công đầy đủ',
       icon: 'download',
       color: colors.primary,
-      onPress: () => WebBrowser.openBrowserAsync(dailyLogExportUrl(id!)),
+      onPress: () => router.push(`/weekly-reports/${id}`),
     },
     { title: 'Cài đặt', hint: 'Tài khoản, gói, Drive, Telegram', icon: 'settings', color: colors.text, onPress: () => router.push('/profile') },
     {

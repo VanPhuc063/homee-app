@@ -267,6 +267,12 @@ export function dailyLogExportUrl(projectId: string, from?: string, to?: string)
   return `${BASE_URL}/daily-log-export/${projectId}?${params.toString()}`;
 }
 
+/** PDF báo cáo (mở thẳng bằng trình duyệt, token qua query): tuần (G2), tháng (R3), nhân công. */
+export function reportPdfUrl(kind: 'weekly' | 'monthly' | 'workforce', projectId: string, params: Record<string, string> = {}): string {
+  const token = useAuth.getState().accessToken ?? '';
+  return `${BASE_URL}/report-pdf/${kind}/${projectId}?${new URLSearchParams({ ...params, token }).toString()}`;
+}
+
 /** Upload file tiến độ thi công (PDF/Excel) của thầu chính — AI phân tích & tạo 1 PlanChangeRequest
  * (IMPORT_SCHEDULE) để chủ nhà duyệt, xem ImportScheduleService (backend). */
 export async function uploadPlanImport(

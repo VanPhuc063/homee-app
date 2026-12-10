@@ -27,6 +27,7 @@ import { ReportCalendar, useReportMonth } from '@/report/ReportCalendar';
 import { TodayReportCard } from '@/report/TodayReportCard';
 import type { Project, ProjectRole } from '@/types';
 import ProjectTimeline from './progress';
+import { GanttView } from '@/report/GanttView';
 
 type Mode = 'daily' | 'calendar' | 'progress';
 const MODES: { key: Mode; label: string }[] = [
@@ -45,6 +46,7 @@ export default function ReportsTab() {
   const navigation = useNavigation();
   const user = useAuth((s) => s.user);
   const [mode, setMode] = useState<Mode>('daily');
+  const [progressList, setProgressList] = useState(false);
   const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
   const project = projects?.find((p) => p.id === id);
   const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
@@ -91,7 +93,15 @@ export default function ReportsTab() {
           <DailyPhotos projectId={id} role={myRole} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
         )}
         {mode === 'calendar' && !!id && <ReportCalendarTab projectId={id} />}
-        {mode === 'progress' && <ProjectTimeline />}
+        {mode === 'progress' && !!id && !progressList && <GanttView projectId={id} onList={() => setProgressList(true)} />}
+        {mode === 'progress' && progressList && (
+          <>
+            <TouchableOpacity style={styles.ganttBack} onPress={() => setProgressList(false)}>
+              <Text style={styles.ganttBackText}>‹ Biểu đồ Gantt (Tuần / Tháng)</Text>
+            </TouchableOpacity>
+            <ProjectTimeline />
+          </>
+        )}
       </View>
     </View>
   );
@@ -358,6 +368,8 @@ const styles = StyleSheet.create({
   roleChip: { marginRight: 14, backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   roleChipText: { fontSize: 12, fontWeight: '700', color: colors.primary },
 
+  ganttBack: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.card },
+  ganttBackText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
   segmentWrap: { backgroundColor: colors.card, paddingHorizontal: 16, paddingBottom: 10 },
   segment: { flexDirection: 'row', backgroundColor: '#EEF0F3', borderRadius: 10, padding: 3 },
   segBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },

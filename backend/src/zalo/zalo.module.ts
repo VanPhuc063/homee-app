@@ -20,6 +20,6 @@ import { ZaloService } from './zalo.service';
   imports: [ProjectsModule, NotificationsModule, GoogleDriveModule, SchedulingModule, WorkflowModule, PlanChangeModule],
   controllers: [ZaloWebhookController, ZaloController, ZaloAdminController, ReportController],
   providers: [ZaloService, ZaloLinkService, ZaloReportService, ReportCalendarService],
-  exports: [ZaloService],
+  exports: [ZaloService, ReportCalendarService],
 })
 export class ZaloModule {}

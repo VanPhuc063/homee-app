@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { api } from '@/api/client';
+import { api, reportPdfUrl } from '@/api/client';
 import { Feather } from '@/components/Feather';
 import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { ROLE_LABEL } from '@/labor';
@@ -116,10 +117,16 @@ export default function WorkforceSummaryScreen() {
         <Big value={data.totals.missingManDays} label="Công thiếu" color={data.totals.missingManDays ? colors.danger : colors.text} />
       </View>
 
-      <TouchableOpacity style={styles.btn} onPress={() => router.push(`/project/${projectId}?chat=1`)}>
-        <Feather name="message-circle" size={15} color={colors.text} />
-        <Text style={styles.btnText}>Nhắn thầu</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={styles.btn} onPress={() => WebBrowser.openBrowserAsync(reportPdfUrl('workforce', projectId!, { date }))}>
+          <Feather name="download" size={15} color={colors.text} />
+          <Text style={styles.btnText}>Xuất PDF</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.btn} onPress={() => router.push(`/project/${projectId}?chat=1`)}>
+          <Feather name="message-circle" size={15} color={colors.text} />
+          <Text style={styles.btnText}>Nhắn thầu</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 }

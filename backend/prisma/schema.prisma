@@ -389,6 +389,7 @@ model Project {
   zaloReportItems       ZaloReportItem[]
   reportDays            ReportDay[]
   workforcePolicy       WorkforcePolicy?
+  weeklyReports         WeeklyReport[]
 }
 
 /// Tài khoản Google Drive mà chủ nhà đã kết nối (OAuth consent) để lưu ảnh/video công trình dưới
@@ -1499,7 +1500,7 @@ model ZaloSender {
   name      String
   userId    String?
   lastSeen  DateTime
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, uid])
 }
@@ -1524,31 +1525,31 @@ model ZaloDayPlan {
 /// Một lô ảnh/lệnh từ nhóm Zalo trong ngày, chờ thầu xem ở màn Cập nhật từ Zalo (Z4).
 model ZaloReportItem {
   /// id tin đầu tiên của lô ("zalo:<msg_id>").
-  id           String    @id
-  projectId    String
-  date         String
-  senderUid    String
-  senderName   String
+  id          String    @id
+  projectId   String
+  date        String
+  senderUid   String
+  senderName  String
   /// Tin ảnh/video trong lô.
-  messageIds   String[]
+  messageIds  String[]
   /// Nguyên văn lệnh thợ gõ ("2", "2 xong", "4 + đục tường"…).
-  command      String?
+  command     String?
   /// STEP | NEW_SUBSTEP | UNSORTED | IGNORED | DAY_OFF
-  kind         String
-  taskNo       Int?
-  stepId       String?
-  markDone     Boolean   @default(false)
-  newStepName  String?
-  note         String?
+  kind        String
+  taskNo      Int?
+  stepId      String?
+  markDone    Boolean   @default(false)
+  newStepName String?
+  note        String?
   /// Thầu đã chỉnh tay → bộ xếp tự động không ghi đè.
-  manual       Boolean   @default(false)
-  firstAt      DateTime
-  appliedAt    DateTime?
+  manual      Boolean   @default(false)
+  firstAt     DateTime
+  appliedAt   DateTime?
   /// { evidenceIds, planChangeId, error }
-  result       Json?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  result      Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, date])
 }
@@ -1556,43 +1557,62 @@ model ZaloReportItem {
 /// Ngày báo cáo (R1–R3): chỉ lưu khi có xin nghỉ hoặc đã gửi thông báo ✕. Có báo cáo hay không
 /// thì tính lại mỗi lần đọc, để ảnh tới muộn vẫn xoá được ✕.
 model ReportDay {
-  projectId        String
-  date             String
+  projectId            String
+  date                 String
   /// null | REQUESTED | APPROVED | REJECTED
-  offStatus        String?
-  offReason        String?
-  offRequestedById String?
-  offDecidedById   String?
-  offDecidedAt     DateTime?
-  missedNotifiedAt DateTime?
+  offStatus            String?
+  offReason            String?
+  offRequestedById     String?
+  offDecidedById       String?
+  offDecidedAt         DateTime?
+  missedNotifiedAt     DateTime?
   laborShortNotifiedAt DateTime?
   laborLateNotifiedAt  DateTime?
   /// V1 — câu trả lời popup buổi sáng của thầu: YES | NONE (hôm nay không có vật tư).
   materialAnswer       String?
   materialAnsweredById String?
   materialAnsweredAt   DateTime?
-  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project              Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, date])
 }
 
 /// Quy định nhân công do chủ nhà đặt và khoá bằng PIN (mockup Nhóm A · 1).
 model WorkforcePolicy {
-  projectId      String    @id
-  minWorkers     Int       @default(0)
+  projectId    String    @id
+  minWorkers   Int       @default(0)
   /// Mức theo giai đoạn: { "THO": 7, "ME": 5, "HOAN_THIEN": 4 } — thiếu khoá thì dùng minWorkers.
-  phaseMins      Json?
+  phaseMins    Json?
   /// Thứ trong tuần phải làm (0 = CN … 6 = T7), mặc định T2–T7.
-  workDays       Int[]     @default([1, 2, 3, 4, 5, 6])
+  workDays     Int[]     @default([1, 2, 3, 4, 5, 6])
   /// Hạn chấm công "HH:MM" giờ VN.
-  deadline       String    @default("09:00")
-  notifyShort    Boolean   @default(true)
-  notifyLate     Boolean   @default(true)
-  dailySummary   Boolean   @default(true)
-  pinHash        String?
-  lockedAt       DateTime?
-  updatedById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deadline     String    @default("09:00")
+  notifyShort  Boolean   @default(true)
+  notifyLate   Boolean   @default(true)
+  dailySummary Boolean   @default(true)
+  pinHash      String?
+  lockedAt     DateTime?
+  updatedById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+/// G2/T7 — báo cáo tuần (PDF A4 ngang, bản chủ nhà) đã xuất. Tự xuất 21:30 thứ Bảy hoặc bấm
+/// "Xuất ngay bản tuần này"; file lưu Drive chủ nhà (thư mục "Báo cáo tuần"). Không có đơn giá.
+model WeeklyReport {
+  id          String   @id @default(uuid())
+  projectId   String
+  /// Thứ Hai đầu tuần, YYYY-MM-DD (giờ VN).
+  weekStart   String
+  /// Id file trên Drive chủ nhà — null khi chưa kết nối Drive hoặc tải lên lỗi.
+  fileId      String?
+  auto        Boolean  @default(false)
+  error       String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, weekStart])
 }

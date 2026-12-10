@@ -1,6 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { reportPdfUrl } from '@/api/client';
 import { usePullToRefresh } from '@/components/StateViews';
 import { ReportCalendar, useReportMonth } from '@/report/ReportCalendar';
 import { colors } from '@/theme';
@@ -49,9 +51,14 @@ export default function ReportMonthScreen() {
         </View>
       ))}
 
-      <TouchableOpacity style={styles.btn} onPress={() => router.push(`/project/${projectId}?chat=1`)}>
-        <Text style={styles.btnText}>Nhắn thầu</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={styles.btn} onPress={() => WebBrowser.openBrowserAsync(reportPdfUrl('monthly', projectId!, { month }))}>
+          <Text style={styles.btnText}>Xuất PDF</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.btn} onPress={() => router.push(`/project/${projectId}?chat=1`)}>
+          <Text style={styles.btnText}>Nhắn thầu</Text>
+        </TouchableOpacity>
+      </View>
       <Text style={styles.note}>App tự gửi thông báo tổng kết lúc 08:00 ngày 1 tháng sau. Báo cáo không tính thứ 7, chủ nhật.</Text>
     </ScrollView>
   );

@@ -67,6 +67,8 @@ export function resolveNotificationRoute(n: Notification): string | null {
     case 'REPORT_OFF_REQUESTED':
     case 'REPORT_OFF_DECIDED':
       return projectId ? `/project/${projectId}/reports` : null;
+    case 'WEEKLY_REPORT':
+      return projectId ? `/weekly-reports/${projectId}` : null;
     case 'REPORT_MONTHLY':
       return projectId ? `/report-month/${projectId}${typeof data.month === 'string' ? `?month=${data.month}` : ''}` : null;
     case 'WORKFORCE_SHORT':
