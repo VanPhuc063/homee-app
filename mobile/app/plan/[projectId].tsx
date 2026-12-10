@@ -1,3 +1,4 @@
+import { useAiEnabled } from '@/ai/AiLocked';
 import { Feather } from '@/components/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
@@ -738,6 +739,7 @@ export default function PlanEditor() {
     }
   };
 
+  const aiEnabled = useAiEnabled();
   const importSchedule = useMutation({
     mutationFn: async () => {
       const result = await DocumentPicker.getDocumentAsync({
@@ -806,7 +808,7 @@ export default function PlanEditor() {
           {canEdit ? ', lưu ngay.' : ', sau đó gửi đề xuất để bên còn lại duyệt.'}
         </Text>
       )}
-      {myRole === 'MAIN_CONTRACTOR' && isPlanning && (
+      {myRole === 'MAIN_CONTRACTOR' && isPlanning && aiEnabled && (
         <TouchableOpacity
           style={[styles.importBtn, importSchedule.isPending && { opacity: 0.6 }]}
           disabled={importSchedule.isPending}

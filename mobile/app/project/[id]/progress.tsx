@@ -14,6 +14,7 @@ import {
   UIManager,
   View,
 } from 'react-native';
+import { useAiEnabled } from '@/ai/AiLocked';
 import { api } from '@/api/client';
 import { ErrorView, LoadingView, usePullToRefresh } from '@/components/StateViews';
 import { DayStrip, isoDay } from '@/components/DayStrip';
@@ -214,11 +215,12 @@ export default function ProjectTimeline() {
     setCollapsed(next);
   };
 
+  const aiEnabled = useAiEnabled();
   // Các màn quản lý dự án (chuyển từ Dashboard/Thêm cũ sang đây để tab Thêm đúng 6 mục mockup 23).
   const tools = [
-    { label: 'Upload PDF + AI đối chiếu', href: `/ai-schedule-review/${id}`, show: true },
-    { label: 'Cảnh báo tiến độ', href: `/ai-alerts/${id}`, show: myRole !== 'SUB_CONTRACTOR' },
-    { label: 'Hỏi AI tư vấn', href: `/ai-chat/${id}`, show: myRole === 'OWNER' },
+    { label: 'Upload PDF + AI đối chiếu', href: `/ai-schedule-review/${id}`, show: !!aiEnabled },
+    { label: 'Cảnh báo tiến độ', href: `/ai-alerts/${id}`, show: !!aiEnabled && myRole !== 'SUB_CONTRACTOR' },
+    { label: 'Hỏi AI tư vấn', href: `/ai-chat/${id}`, show: !!aiEnabled && myRole === 'OWNER' },
     { label: 'Kế hoạch thi công', href: `/plan/${id}`, show: true },
     { label: 'Lịch thi công', href: `/calendar/${id}`, show: true },
     { label: 'Duyệt vật tư', href: `/material-check/${id}`, show: project?.contractType !== 'NHAN_CONG' },

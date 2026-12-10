@@ -264,7 +264,7 @@ export default function Profile() {
         <Feather name="credit-card" size={18} color={colors.primary} />
         <View style={{ flex: 1 }}>
           <Text style={styles.subscriptionTitle}>Gói & Thanh toán</Text>
-          <Text style={styles.driveHint}>Xem gói đang dùng, nâng cấp AI Premium</Text>
+          <Text style={styles.driveHint}>Gói đang dùng, gia hạn, lịch sử thanh toán</Text>
         </View>
         <Feather name="chevron-right" size={18} color={colors.textMuted} />
       </TouchableOpacity>
@@ -287,18 +287,7 @@ export default function Profile() {
         <Feather name="chevron-right" size={18} color={colors.textMuted} />
       </TouchableOpacity>
 
-      <TouchableOpacity
-        style={[styles.subscriptionRow, { marginTop: 8 }]}
-        onPress={() => router.push('/affiliate')}
-      >
-        <Feather name="users" size={18} color={colors.affiliate} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.subscriptionTitle}>Affiliate / Cộng tác viên</Text>
-          <Text style={styles.driveHint}>Giới thiệu khách, nhận hoa hồng</Text>
-        </View>
-        <Feather name="chevron-right" size={18} color={colors.textMuted} />
-      </TouchableOpacity>
-
+      {/* Affiliate đã bỏ khỏi menu (tài liệu yêu cầu 10/12/2026). */}
       {(projects ?? []).some((p) => p.members.some((m) => m.userId === user?.id && m.role !== 'OWNER')) && (
         <TouchableOpacity style={[styles.subscriptionRow, { marginTop: 8 }]} onPress={() => router.push(`/candidate/${user?.id}`)}>
           <Feather name="award" size={18} color={colors.primary} />

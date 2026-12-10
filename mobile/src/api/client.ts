@@ -30,6 +30,7 @@ function friendlyError(message: string): string {
   if (message === 'PROJECT_READ_ONLY') {
     return 'Dự án đang ở chế độ chỉ xem vì đã hết dùng thử. Người tạo dự án cần gia hạn gói để tiếp tục cập nhật.';
   }
+  if (message === 'AI_DISABLED') return 'Tính năng AI đang tạm tắt.';
   return message;
 }
 

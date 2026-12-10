@@ -15,6 +15,19 @@ export function useAiUnlocked(projectId?: string) {
   return data?.unlocked;
 }
 
+/**
+ * Công tắc AI phía server (GET /app-config, AI_FEATURES_ENABLED). undefined = đang tải. Khi tắt,
+ * mọi nút/màn AI và quảng cáo AI Premium phải ẩn — không hiện cả bản "Mở khoá AI".
+ */
+export function useAiEnabled() {
+  const { data } = useQuery({
+    queryKey: ['app-config'],
+    queryFn: () => api<{ aiEnabled: boolean }>('/app-config', { auth: false }),
+    staleTime: 10 * 60 * 1000,
+  });
+  return data?.aiEnabled;
+}
+
 export const isAiPremiumError = (e: unknown) => (e as Error)?.message === 'AI_PREMIUM_REQUIRED';
 
 /**
@@ -88,7 +101,15 @@ export function AiGate({
   description: string;
   children: React.ReactNode;
 }) {
+  const enabled = useAiEnabled();
   const unlocked = useAiUnlocked(projectId);
+  if (enabled === false) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#fff', padding: 24, alignItems: 'center' }}>
+        <Text style={{ color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>Tính năng AI đang tạm tắt.</Text>
+      </View>
+    );
+  }
   if (unlocked === undefined) return null;
   if (unlocked) return <>{children}</>;
   return (

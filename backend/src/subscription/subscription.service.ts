@@ -2,7 +2,9 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import { AffiliateService } from '../affiliate/affiliate.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { PLAN_CATALOG, isTrialSubscription, planByProductId } from './plan-catalog';
+import { aiEnabled } from '../ai/ai-premium';
+import { ADMIN_GRANT_TX_PREFIX, PLAN_CATALOG, isTrialSubscription, planByProductId } from './plan-catalog';
+import { firstMonthEligible } from './purchase-rules';
 
 const APPLE_PROD_URL = 'https://api.storekit.itunes.apple.com/inApps/v1/transactions';
 const APPLE_SANDBOX_URL = 'https://api.storekit-sandbox.itunes.apple.com/inApps/v1/transactions';
@@ -37,18 +39,40 @@ export class SubscriptionService {
     const now = new Date();
     const active = subs.filter((s) => !s.expiresAt || s.expiresAt > now);
     const plan = active.find((s) => PLAN_CATALOG[s.plan].audience !== 'ADDON') ?? null;
-    const aiPremium = active.some((s) => s.plan === 'AI_PREMIUM');
+    const aiPremium = aiEnabled() && active.some((s) => s.plan === 'AI_PREMIUM');
     return {
       plan: plan
         ? {
             plan: plan.plan,
             label: PLAN_CATALOG[plan.plan].label,
+            startedAt: plan.startedAt,
             expiresAt: plan.expiresAt,
             isAutoRenewing: plan.isAutoRenewing,
             isTrial: isTrialSubscription(plan.transactionId),
+            isGift: plan.transactionId.startsWith(ADMIN_GRANT_TX_PREFIX),
           }
         : null,
       aiPremium,
+      firstMonthEligible: await firstMonthEligible(this.prisma, userId),
+      history: subs
+        .concat(
+          await this.prisma.subscription.findMany({
+            where: { userId, status: { not: 'ACTIVE' } },
+            orderBy: { createdAt: 'desc' },
+            take: 20,
+          }),
+        )
+        .filter((s) => s.plan !== 'AI_PREMIUM')
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, 20)
+        .map((s) => ({
+          plan: s.plan,
+          label: PLAN_CATALOG[s.plan].label,
+          startedAt: s.startedAt,
+          expiresAt: s.expiresAt,
+          isTrial: isTrialSubscription(s.transactionId),
+          isGift: s.transactionId.startsWith(ADMIN_GRANT_TX_PREFIX),
+        })),
     };
   }
 

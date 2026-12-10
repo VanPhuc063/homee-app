@@ -3,7 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
-import { consumeAiQuota, projectHasAiPremium, requireAiPremium } from './ai-premium';
+import { aiEnabled, consumeAiQuota, projectHasAiPremium, requireAiEnabled, requireAiPremium } from './ai-premium';
 import { DriveStorageService } from '../google-drive/drive-storage.service';
 
 const MODEL = 'claude-opus-4-8';
@@ -45,6 +45,7 @@ export class AiService {
   }
 
   private async callClaude(system: string, userText: string | unknown[], maxTokens = 4000): Promise<string> {
+    requireAiEnabled();
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) throw new BadRequestException('Chưa cấu hình ANTHROPIC_API_KEY trên server');
 
@@ -256,6 +257,7 @@ export class AiService {
    */
   @Cron('0 20 * * *', { timeZone: 'Asia/Ho_Chi_Minh' })
   async dailySummaryCron() {
+    if (!aiEnabled()) return;
     const projects = await this.prisma.project.findMany({
       where: { status: 'ACTIVE' },
       select: { id: true },
@@ -467,7 +469,7 @@ summary: 3-4 nhận xét về ĐỘ ĐẦY ĐỦ của bằng chứng (đủ gó
 
   /** Dự án đã mở khoá AI chưa — mobile dùng để hiện bản khoá/mở (mockup 34–35). */
   async aiStatus(projectId: string) {
-    return { unlocked: await projectHasAiPremium(this.prisma, projectId) };
+    return { enabled: aiEnabled(), unlocked: await projectHasAiPremium(this.prisma, projectId) };
   }
 
   /** §6.4 — AI tư vấn cho chủ nhà, KHÔNG quyết định Đạt/Không đạt, chỉ gợi ý câu hỏi/giải thích. */

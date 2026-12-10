@@ -922,6 +922,9 @@ model MaterialDayNote {
 /// lần, backend tự cộng dồn hạn dùng) thay vì subscription tự động gia hạn, chỉ riêng gói "theo
 /// tháng" mới là auto-renewing subscription thật. Xem PLAN_CATALOG (SubscriptionService).
 enum SubscriptionPlan {
+  /// Bảng giá 10/12/2026: tháng đầu 79.000đ (1 lần/người), sau đó 500.000đ/tháng.
+  STANDARD_FIRST_MONTH
+  STANDARD_MONTHLY
   OWNER_MONTHLY
   OWNER_6MONTH
   OWNER_9MONTH

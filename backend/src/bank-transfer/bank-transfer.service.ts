@@ -7,7 +7,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PricingService } from '../promo/pricing.service';
 import { PromoService } from '../promo/promo.service';
-import { PLAN_CATALOG } from '../subscription/plan-catalog';
+import { PLAN_CATALOG, audiencesClash } from '../subscription/plan-catalog';
+import { assertCanBuy } from '../subscription/purchase-rules';
 import { buildVietQrPayload, sanitizeTransferContent, VN_BANKS } from './vietqr';
 
 const SETTING_ID = 'default';
@@ -88,8 +89,7 @@ export class BankTransferService {
   }
 
   async createOrder(userId: string, plan: SubscriptionPlan, platform?: string, promoCode?: string) {
-    const def = PLAN_CATALOG[plan];
-    if (!def) throw new BadRequestException('Gói không hợp lệ');
+    await assertCanBuy(this.prisma, userId, plan);
     const s = await this.getSettings();
     if (!(await this.publicConfig(platform)).enabled) {
       throw new BadRequestException('Thanh toán chuyển khoản đang tạm tắt');
@@ -190,13 +190,16 @@ export class BankTransferService {
     if (order.status === 'CANCELLED' && provider !== 'MANUAL') return order;
     const def = PLAN_CATALOG[order.plan];
 
-    // Đang có gói cùng loại còn hạn thì cộng nối tiếp từ ngày hết hạn, không mất ngày đã trả.
+    // Đang có gói cùng loại còn hạn thì cộng nối tiếp từ ngày hết hạn, không mất ngày đã trả
+    // (gói 500K mua khi tháng đầu 79K chưa hết thì nối sau tháng đầu).
     const now = new Date();
     const current = def.durationDays
-      ? await this.prisma.subscription.findFirst({
-          where: { userId: order.userId, plan: order.plan, status: 'ACTIVE', expiresAt: { gt: now } },
-          orderBy: { expiresAt: 'desc' },
-        })
+      ? (
+          await this.prisma.subscription.findMany({
+            where: { userId: order.userId, status: 'ACTIVE', expiresAt: { gt: now } },
+            orderBy: { expiresAt: 'desc' },
+          })
+        ).find((s) => s.plan === order.plan || audiencesClash(PLAN_CATALOG[s.plan].audience, def.audience))
       : null;
     const start = current?.expiresAt ?? now;
     const expiresAt = def.durationDays ? new Date(start.getTime() + def.durationDays * 864e5) : null;

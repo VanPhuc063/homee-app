@@ -15,6 +15,7 @@ export function trialStart(createdAt: Date): Date {
 
 const OWNER_PLANS = ['OWNER_MONTHLY', 'OWNER_6MONTH', 'OWNER_9MONTH', 'OWNER_12MONTH'] as const;
 const CONTRACTOR_PLANS = ['CONTRACTOR_MONTHLY', 'CONTRACTOR_10PROJECTS', 'CONTRACTOR_YEARLY'] as const;
+const STANDARD_PLANS = ['STANDARD_FIRST_MONTH', 'STANDARD_MONTHLY'] as const;
 
 /**
  * Dự án còn được ghi dữ liệu không (review 10.6 #14): còn trong 2 tháng dùng thử, hoặc người trả
@@ -33,7 +34,7 @@ export async function projectWritable(prisma: PrismaService, projectId: string):
     where: {
       userId: project.billingOwnerId,
       status: 'ACTIVE',
-      plan: { in: [...OWNER_PLANS, ...CONTRACTOR_PLANS] },
+      plan: { in: [...STANDARD_PLANS, ...OWNER_PLANS, ...CONTRACTOR_PLANS] },
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     },
   });

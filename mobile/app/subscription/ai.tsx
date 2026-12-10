@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
+import { useAiEnabled } from '@/ai/AiLocked';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@/components/Feather';
 import { useBankTransferConfig } from '@/subscription/bankTransfer';
@@ -26,6 +27,8 @@ export default function AiPremium() {
   const { data: bank } = useBankTransferConfig();
   const byBank = !!bank?.enabled;
   const price = def ? def.priceVnd.toLocaleString('vi-VN') + 'đ' : '';
+  // AI đang tắt (AI_FEATURES_ENABLED): ngừng bán AI Premium.
+  if (useAiEnabled() === false) return <Redirect href="/subscription" />;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>

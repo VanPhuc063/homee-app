@@ -234,6 +234,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
 
 <script>
 const PLANS = {
+  STANDARD_FIRST_MONTH:'Tháng đầu — 79K', STANDARD_MONTHLY:'Theo tháng — 500K',
   OWNER_MONTHLY:'Chủ nhà — Theo tháng', OWNER_6MONTH:'Chủ nhà — 6 tháng', OWNER_9MONTH:'Chủ nhà — 9 tháng', OWNER_12MONTH:'Chủ nhà — 12 tháng',
   CONTRACTOR_MONTHLY:'Nhà thầu — Theo tháng', CONTRACTOR_10PROJECTS:'Nhà thầu — 10 dự án', CONTRACTOR_YEARLY:'Nhà thầu — Gói năm', AI_PREMIUM:'AI Premium',
 };
@@ -591,7 +592,7 @@ async function renderPromos() {
   const used = p.id && p.usedCount > 0;
   const seg = '<div class="seg" style="margin-bottom:4px">' + [['PERCENT', 'Giảm % đơn hàng'], ['TRIAL', 'Mã dùng thử']].map(([k, l]) => '<button type="button" class="' + (k === type ? 'on' : '') + '"' + (used ? ' disabled' : '') + ' onclick="state.promoType=\'' + k + '\';state.editPromo=Object.assign({},state.editPromo||{plans:[]},{type:\'' + k + '\'});renderPromos()">' + l + '</button>').join('') + '</div>';
   const planCk = Object.keys(PLANS).map((k) => '<label class="ck" style="display:flex;gap:6px;align-items:center;margin:4px 0;font-weight:500"><input type="checkbox" style="width:auto;min-height:0" class="pp-plan" value="' + k + '"' + (p.plans && p.plans.includes(k) ? ' checked' : '') + ' />' + esc(PLANS[k]) + '</label>').join('');
-  const trialOpts = Object.keys(PLANS).map((k) => '<option value="' + k + '"' + (k === (p.trialPlan || 'OWNER_MONTHLY') ? ' selected' : '') + '>' + esc(PLANS[k]) + '</option>').join('');
+  const trialOpts = Object.keys(PLANS).map((k) => '<option value="' + k + '"' + (k === (p.trialPlan || 'STANDARD_MONTHLY') ? ' selected' : '') + '>' + esc(PLANS[k]) + '</option>').join('');
   const body = type === 'PERCENT'
     ? '<label>Giảm (%)</label><input id="ppPct" type="number" min="1" max="100" value="' + (p.percentOff || '') + '" placeholder="VD: 20" />'
       + '<label>Áp dụng cho gói</label><div class="muted" style="margin-bottom:4px">Không tick gói nào = áp dụng mọi gói.</div>' + planCk
@@ -636,10 +637,10 @@ async function togglePromo(id, on, btn) {
 async function renderPrices() {
   const data = await load('prices', '/admin/plans', 'renderPrices()');
   if (!data) return;
-  const AUD = { OWNER: 'Chủ nhà', CONTRACTOR: 'Nhà thầu', ADDON: 'Tiện ích' };
+  const AUD = { OWNER: 'Chủ nhà', CONTRACTOR: 'Nhà thầu', ALL: 'Chủ nhà & chủ thầu', ADDON: 'Tiện ích' };
   const rows = Object.entries(data).map(([k, d]) => {
     const changed = d.priceVnd !== d.basePriceVnd;
-    return '<tr><td><div class="cell-title">' + esc(d.label) + '</div><div class="muted">' + AUD[d.audience] + ' · ' + (d.durationDays ? d.durationDays + ' ngày' : 'Vĩnh viễn') + '</div></td>'
+    return '<tr><td><div class="cell-title">' + esc(d.label) + '</div><div class="muted">' + AUD[d.audience] + ' · ' + (d.durationDays ? d.durationDays + ' ngày' : 'Vĩnh viễn') + (d.retired ? ' · Ngừng bán' : '') + '</div></td>'
       + '<td class="num muted" style="font-weight:500">' + vnd(d.basePriceVnd) + '</td>'
       + '<td><div style="display:flex;gap:6px;align-items:center"><input id="pr-' + k + '" type="number" min="1000" step="1000" value="' + d.priceVnd + '" style="width:150px;flex:none" onkeydown="if(event.key===\'Enter\')savePrice(\'' + k + '\',this.nextElementSibling)" />'
       + '<button class="btn sm" onclick="savePrice(\'' + k + '\',this)">Lưu</button>'
@@ -662,7 +663,7 @@ async function resetPrice(plan, btn) {
 // ---------- Gói ----------
 const DEFAULT_TRIAL_DAYS = 14;
 // Gói theo tháng là đúng tinh thần "dùng thử"; vẫn cho chọn AI Premium để khách thử tính năng AI.
-const TRIAL_PLANS = ['OWNER_MONTHLY', 'CONTRACTOR_MONTHLY', 'AI_PREMIUM'];
+const TRIAL_PLANS = ['STANDARD_MONTHLY', 'OWNER_MONTHLY', 'CONTRACTOR_MONTHLY'];
 function subSource(s) {
   if (s.transactionId.startsWith('admin-trial-')) return '<span class="badge TRIAL">Dùng thử</span>';
   if (s.transactionId.startsWith('admin-grant-')) return '<span class="badge">Admin tặng</span>';
@@ -689,7 +690,7 @@ function trialCell(p) {
 function userCard(u) {
   const planOpts = (def) => Object.entries(PLANS).map(([k, v]) => '<option value="' + k + '"' + (k === def ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
   // Nhà thầu cần gói Nhà thầu mới tạo thêm được dự án — chọn sẵn cho đúng, tránh kích hoạt nhầm.
-  const defPlan = u.role === 'MAIN_CONTRACTOR' ? 'CONTRACTOR_MONTHLY' : 'OWNER_MONTHLY';
+  const defPlan = 'STANDARD_MONTHLY';
   const trialPlanOpts = TRIAL_PLANS.map((k) => '<option value="' + k + '"' + (k === defPlan ? ' selected' : '') + '>' + esc(PLANS[k]) + '</option>').join('');
   return '<div class="card">'
     + '<div class="user-h"><div class="avatar">' + esc(initials(u.name)) + '</div><div style="min-width:0;flex:1"><b>' + esc(u.name) + '</b> ' + roleBadge(u.role)
