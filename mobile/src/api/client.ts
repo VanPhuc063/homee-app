@@ -228,9 +228,11 @@ export async function uploadMaterialLog(
     date?: string;
     stepIds: string[];
   },
-  photos: { uri: string; contentType: string }[],
+  photos: { uri: string; contentType: string; clip?: boolean; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string; durationSec?: number }[],
 ): Promise<void> {
   const form = new FormData();
+  const clip = photos.find((p) => p.clip);
+  photos = photos.filter((p) => !p.clip);
   form.append('name', dto.name);
   form.append('quantity', String(dto.quantity));
   form.append('unit', dto.unit);
@@ -245,6 +247,13 @@ export async function uploadMaterialLog(
       type: p.contentType,
     } as unknown as Blob);
   });
+  if (clip) {
+    form.append('clip', { uri: clip.uri, name: `clip.${clip.contentType.split('/')[1] ?? 'mp4'}`, type: clip.contentType } as unknown as Blob);
+    form.append(
+      'clipMeta',
+      JSON.stringify({ lat: clip.lat ?? null, lng: clip.lng ?? null, accuracy: clip.accuracy ?? null, takenAt: clip.takenAt ?? null, durationSec: clip.durationSec ?? null }),
+    );
+  }
   await apiUpload(`/projects/${projectId}/material-logs`, form);
 }
 

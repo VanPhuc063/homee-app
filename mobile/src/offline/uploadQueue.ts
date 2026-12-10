@@ -11,7 +11,7 @@ import { api, sendWorkforceReport, uploadEvidence, uploadMaterialLog } from '@/a
  * foreground. Lỗi nghiệp vụ (không quyền, hết hạn...) thì báo ngay, không xếp hàng.
  */
 /** lat/lng/takenAt: ảnh chấm công (Nhóm A · 3) — giờ chụp + GPS lúc chụp, gửi kèm khi có mạng lại. */
-type File = { uri: string; contentType: string; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string };
+type File = { uri: string; contentType: string; lat?: number | null; lng?: number | null; accuracy?: number | null; takenAt?: string; clip?: boolean; durationSec?: number };
 export type Job =
   | { kind: 'evidence'; stepId: string; file: File }
   | { kind: 'material'; projectId: string; dto: Parameters<typeof uploadMaterialLog>[1]; files: File[] }
