@@ -349,6 +349,21 @@ model Project {
   /// Mã công trình bên bot Zalo (zalo-nhom-drive, dạng "ct_…") — admin gắn tay để tin nhóm Zalo đổ
   /// vào đúng dự án. Null = dự án chưa nối nhóm Zalo nào. Xem ZaloMessage.
   zaloProjectId         String?             @unique
+  /// Z2 — thầu báo cáo hằng ngày trong app hay qua nhóm Zalo.
+  reportChannel         ReportChannel       @default(APP)
+  /// Mã công trình thầu gửi vào nhóm Zalo để bot gắn nhóm với dự án (VD "NKTC-4821").
+  reportCode            String?             @unique
+  zaloGroupName         String?
+  zaloLinkedAt          DateTime?
+  /// Sự kiện group.linked chờ xác nhận: { zaloProjectId, groupId, groupName, linkedBy, at }.
+  zaloPendingLink       Json?
+  /// Trạng thái Drive bot báo (drive.status): ok | auth_lost | quota_full | file_deleted.
+  driveBotStatus        String?
+  driveBotDetail        String?
+  driveBotStatusAt      DateTime?
+  /// Lần gửi quyền Drive sang bot gần nhất và lỗi nếu có.
+  driveTokenSyncedAt    DateTime?
+  driveTokenError       String?
   createdAt             DateTime            @default(now())
   members               ProjectMember[]
   phases                Phase[]
@@ -369,6 +384,10 @@ model Project {
   extraCosts            ExtraCost[]
   messages              ProjectMessage[]
   zaloMessages          ZaloMessage[]
+  zaloSenders           ZaloSender[]
+  zaloDayPlans          ZaloDayPlan[]
+  zaloReportItems       ZaloReportItem[]
+  reportDays            ReportDay[]
 }
 
 /// Tài khoản Google Drive mà chủ nhà đã kết nối (OAuth consent) để lưu ảnh/video công trình dưới
@@ -1440,4 +1459,87 @@ model ZaloMessage {
 
   @@index([projectId, sentAt])
   @@index([zaloProjectId])
+}
+
+enum ReportChannel {
+  APP
+  ZALO
+}
+
+/// Người gửi trong nhóm Zalo ↔ thành viên dự án (để biết ảnh nào của chủ nhà, không tính cho thầu).
+model ZaloSender {
+  projectId String
+  uid       String
+  name      String
+  userId    String?
+  lastSeen  DateTime
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, uid])
+}
+
+/// Danh sách việc hôm nay đánh số 1, 2, 3… (Z5) — thợ gõ số theo danh sách này.
+model ZaloDayPlan {
+  id        String   @id @default(uuid())
+  projectId String
+  /// YYYY-MM-DD theo giờ Việt Nam.
+  date      String
+  /// [{ no, stepId, name }]
+  items     Json
+  /// true = app tự soạn, thầu chưa sửa.
+  auto      Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, date])
+}
+
+/// Một lô ảnh/lệnh từ nhóm Zalo trong ngày, chờ thầu xem ở màn Cập nhật từ Zalo (Z4).
+model ZaloReportItem {
+  /// id tin đầu tiên của lô ("zalo:<msg_id>").
+  id           String    @id
+  projectId    String
+  date         String
+  senderUid    String
+  senderName   String
+  /// Tin ảnh/video trong lô.
+  messageIds   String[]
+  /// Nguyên văn lệnh thợ gõ ("2", "2 xong", "4 + đục tường"…).
+  command      String?
+  /// STEP | NEW_SUBSTEP | UNSORTED | IGNORED | DAY_OFF
+  kind         String
+  taskNo       Int?
+  stepId       String?
+  markDone     Boolean   @default(false)
+  newStepName  String?
+  note         String?
+  /// Thầu đã chỉnh tay → bộ xếp tự động không ghi đè.
+  manual       Boolean   @default(false)
+  firstAt      DateTime
+  appliedAt    DateTime?
+  /// { evidenceIds, planChangeId, error }
+  result       Json?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, date])
+}
+
+/// Ngày báo cáo (R1–R3): chỉ lưu khi có xin nghỉ hoặc đã gửi thông báo ✕. Có báo cáo hay không
+/// thì tính lại mỗi lần đọc, để ảnh tới muộn vẫn xoá được ✕.
+model ReportDay {
+  projectId        String
+  date             String
+  /// null | REQUESTED | APPROVED | REJECTED
+  offStatus        String?
+  offReason        String?
+  offRequestedById String?
+  offDecidedById   String?
+  offDecidedAt     DateTime?
+  missedNotifiedAt DateTime?
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, date])
 }

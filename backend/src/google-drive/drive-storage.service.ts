@@ -96,6 +96,12 @@ export class DriveStorageService {
     return { base64: buf.toString('base64'), mediaType: res.headers.get('content-type')?.split(';')[0] ?? 'image/jpeg' };
   }
 
+  /** Id thư mục gốc "Homee" (tạo nếu chưa có) — gửi cho bot Zalo để bot ghi ảnh vào cùng chỗ. */
+  async rootFolderId(accountId: string): Promise<string> {
+    const token = await this.drive.getValidAccessToken(accountId);
+    return this.ensureRootFolder(accountId, token);
+  }
+
   private async ensureRootFolder(accountId: string, token: string): Promise<string> {
     const account = await this.drive.getAccountRaw(accountId);
     if (account.rootFolderId) return account.rootFolderId;
@@ -168,6 +174,15 @@ export class DriveStorageService {
     }
     const data = (await res.json()) as { id: string };
     return data.id;
+  }
+
+  /** Cho xem bằng link các file bot Zalo đã tải lên (cùng OAuth client nên app có quyền với file đó)
+   * — để thành viên dự án xem được ảnh Zalo trong app như ảnh chụp trong app. Không throw. */
+  async shareByLink(accountId: string, fileIds: string[]) {
+    if (!fileIds.length) return;
+    const token = await this.drive.getValidAccessToken(accountId).catch(() => null);
+    if (!token) return;
+    for (const id of fileIds) await this.makeReadableByLink(token, id);
   }
 
   private async makeReadableByLink(token: string, fileId: string) {

@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -18,7 +17,8 @@ export class RemindersService {
     private notifications: NotificationsService,
   ) {}
 
-  @Cron('0 15 * * *', { timeZone: 'Asia/Ho_Chi_Minh' })
+  // Thay bằng nhắc R1 17:00 / 20:30 (ReportCalendarService, tài liệu 10/12/2026) — bỏ lịch 15:00
+  // để thầu không bị nhắc 3 lần một ngày. Giữ hàm để gọi tay nếu cần.
   async remindDailyProgress() {
     const projects = await this.prisma.project.findMany({
       where: { status: 'ACTIVE' },

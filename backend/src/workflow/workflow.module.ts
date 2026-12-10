@@ -13,5 +13,6 @@ import { WorkflowService } from './workflow.service';
   imports: [ProjectsModule, PaymentsModule, ActivityModule, NotificationsModule, GoogleDriveModule],
   controllers: [WorkflowController, PhotoReportController],
   providers: [WorkflowService, PhotoReportService],
+  exports: [WorkflowService],
 })
 export class WorkflowModule {}

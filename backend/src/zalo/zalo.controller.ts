@@ -17,7 +17,8 @@ import type { Request } from 'express';
 import { IsString, Matches } from 'class-validator';
 import { AdminGuard } from '../admin/admin.controller';
 import { AuthGuard, AuthUser, CurrentUser } from '../auth/auth.guard';
-import { ZaloService } from './zalo.service';
+import { ZaloLinkService } from './zalo-link.service';
+import { WebhookEvent, ZaloService } from './zalo.service';
 
 class LinkDto {
   @IsString() @Matches(/^[0-9a-f-]{36}$/i) projectId: string;
@@ -31,7 +32,10 @@ class LinkDto {
  */
 @Controller('zalo-webhook')
 export class ZaloWebhookController {
-  constructor(private zalo: ZaloService) {}
+  constructor(
+    private zalo: ZaloService,
+    private link: ZaloLinkService,
+  ) {}
 
   @Post()
   @HttpCode(200)
@@ -40,7 +44,19 @@ export class ZaloWebhookController {
     @Headers('x-webhook-timestamp') ts: string | undefined,
     @Headers('x-webhook-signature') sig: string | undefined,
   ) {
-    return this.zalo.handleWebhook(req.rawBody, ts, sig);
+    const ev = this.zalo.verifyAndParse(req.rawBody, ts, sig);
+    switch (ev?.event) {
+      case 'message.created':
+      case 'message.updated':
+        return this.zalo.handleMessage(ev as WebhookEvent);
+      case 'group.linked':
+        return this.link.onGroupLinked(ev.data ?? {});
+      case 'drive.status':
+        return this.link.onDriveStatus(ev.data ?? {});
+      default:
+        // Sự kiện lạ (bot bản mới hơn) — nhận cho bot khỏi gửi lại, không làm gì.
+        return { ok: true, ignored: true };
+    }
   }
 }
 
