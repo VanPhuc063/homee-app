@@ -979,7 +979,7 @@ export class ProjectsService {
       include: { phase: { select: { projectId: true } } },
     });
     if (!step) throw new NotFoundException();
-    // Bước bắt buộc: chỉ chủ nhà được xoá — chặn thầu đề xuất xoá ở PlanChangeService.preValidate.
+    // Bước bắt buộc: thầu chỉ gửi yêu cầu bỏ bước, chủ nhà duyệt mới tới đây (Z1).
     if (step.status !== 'LOCKED') {
       throw new BadRequestException('Chỉ xoá được bước chưa thi công');
     }

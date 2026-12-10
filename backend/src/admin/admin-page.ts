@@ -930,7 +930,7 @@ async function renderTips() {
   if (!data) return;
   state.tips = data;
   const t = state.editTip || {};
-  const cats = ['', 'Phần thô', 'Hoàn thiện', 'Mẹo hay'].map((c) => '<option value="' + c + '"' + (c === (t.category || '') ? ' selected' : '') + '>' + (c || '— Không —') + '</option>').join('');
+  const cats = ['', 'Phần thô', 'Hoàn thiện', 'Chống thấm', 'Mẹo hay'].map((c) => '<option value="' + c + '"' + (c === (t.category || '') ? ' selected' : '') + '>' + (c || '— Không —') + '</option>').join('');
   const table = '<table><thead><tr><th></th><th>Tiêu đề</th><th>Nhóm</th><th>Ngày</th><th></th></tr></thead><tbody>'
     + (state.tips.length ? state.tips.map((x, i) => '<tr' + (t.id === x.id ? ' style="background:var(--brand-50)"' : '') + '><td><span class="emoji">' + esc(x.emoji || '📘') + '</span></td><td class="cell-title">' + esc(x.title) + '</td><td>' + (x.category ? '<span class="badge">' + esc(x.category) + '</span>' : '<span class="muted">—</span>') + '</td><td>' + day(x.createdAt) + '</td>'
       + '<td><div class="actions"><button class="btn sm ghost" onclick="state.editTip=state.tips[' + i + '];renderTips();scrollTo(0,0)">Sửa</button><button class="btn sm danger" onclick="delTip(\'' + x.id + '\',this)">Xoá</button></div></td></tr>').join('')

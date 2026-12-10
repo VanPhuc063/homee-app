@@ -139,6 +139,8 @@ enum ProposalStatus {
   PROPOSED
   APPROVED
   REJECTED
+  /// Người đề xuất tự rút lại trước khi bên kia duyệt (Z1 — "Hoàn tác").
+  WITHDRAWN
 }
 
 enum InviteStatus {

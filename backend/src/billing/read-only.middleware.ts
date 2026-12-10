@@ -44,6 +44,11 @@ export async function projectWritable(prisma: PrismaService, projectId: string):
 // Thao tác ghi vẫn cho phép khi chỉ đọc: thanh toán/đăng nhập không gắn dự án, và xem/đánh dấu đọc.
 const PROJECT_PATH = /^\/projects\/([0-9a-f-]{36})(\/|$)/i;
 const STEP_PATH = /^\/steps\/([0-9a-f-]{36})(\/|$)/i;
+/** T5 — hết hạn vẫn xuất PDF được (xuất báo cáo tuần là POST nhưng chỉ đọc dữ liệu cũ). */
+const ALLOWED_WHEN_READ_ONLY = [
+  /^\/projects\/[0-9a-f-]{36}\/weekly-reports\/export$/i,
+  /^\/projects\/[0-9a-f-]{36}\/drive\/check$/i, // chỉ đọc trạng thái file trên Drive
+];
 
 /** Chặn mọi request ghi (POST/PATCH/PUT/DELETE) vào dự án đã hết hạn dùng thử và chưa có gói. */
 @Injectable()
@@ -52,7 +57,10 @@ export class ReadOnlyMiddleware implements NestMiddleware {
 
   async use(req: Request, _res: Response, next: NextFunction) {
     if (req.method === 'GET' || req.method === 'OPTIONS') return next();
-    const path = req.path;
+    // Middleware gắn qua forRoutes('*') thì req.path luôn là "/" (Express cắt phần đã khớp vào
+    // req.baseUrl) — phải lấy đường dẫn đầy đủ, nếu không khoá chỉ đọc không bao giờ chặn được gì.
+    const path = req.originalUrl.split('?')[0];
+    if (ALLOWED_WHEN_READ_ONLY.some((r) => r.test(path))) return next();
     let projectId = path.match(PROJECT_PATH)?.[1];
     if (!projectId) {
       const stepId = path.match(STEP_PATH)?.[1];

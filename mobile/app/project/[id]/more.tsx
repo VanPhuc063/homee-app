@@ -7,7 +7,7 @@ import type { Project } from '@/types';
 import { Feather } from '@/components/Feather';
 import { colors } from '@/theme';
 
-type Icon = 'dollar-sign' | 'hard-drive' | 'message-circle' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
+type Icon = 'dollar-sign' | 'credit-card' | 'hard-drive' | 'message-circle' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
 
 const SUPPORT_EMAIL = 'tiennln.work@gmail.com';
 
@@ -19,7 +19,20 @@ export default function MoreScreen() {
 
   const user = useAuth((s) => s.user);
   const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
-  const myRole = projects?.find((p) => p.id === id)?.members.find((m) => m.userId === user?.id)?.role;
+  const project = projects?.find((p) => p.id === id);
+  const myRole = project?.members.find((m) => m.userId === user?.id)?.role;
+  // T5 — người đăng ký thấy "Gói & thanh toán", có nhãn Sắp hết hạn (≤ 5 ngày) / Hết hạn.
+  const { data: sub } = useQuery({
+    queryKey: ['subscription-status'],
+    queryFn: () => api<{ plan: { expiresAt?: string | null } | null }>('/me/subscription'),
+    enabled: !!project?.isBillingOwner,
+  });
+  const subDaysLeft = sub?.plan?.expiresAt ? Math.ceil((new Date(sub.plan.expiresAt).getTime() - Date.now()) / 864e5) : null;
+  const subTag = project?.readOnly
+    ? { text: 'Hết hạn', color: colors.danger }
+    : subDaysLeft != null && subDaysLeft <= 5
+      ? { text: 'Sắp hết hạn', color: '#B45309' }
+      : undefined;
   const canMoney = myRole === 'OWNER' || myRole === 'MAIN_CONTRACTOR';
 
   const items: { title: string; hint: string; icon: Icon; color: string; tag?: { text: string; color: string }; onPress: () => void }[] = [
@@ -59,6 +72,18 @@ export default function MoreScreen() {
       color: colors.primary,
       onPress: () => router.push(`/weekly-reports/${id}`),
     },
+    ...(project?.isBillingOwner
+      ? [
+          {
+            title: 'Gói & thanh toán',
+            hint: 'Tháng đầu 79.000đ, từ tháng 2: 500.000đ/tháng · lịch sử thanh toán',
+            icon: 'credit-card' as Icon,
+            color: '#7C3AED',
+            tag: subTag,
+            onPress: () => router.push('/subscription'),
+          },
+        ]
+      : []),
     { title: 'Cài đặt', hint: 'Tài khoản, gói, Drive, Telegram', icon: 'settings', color: colors.text, onPress: () => router.push('/profile') },
     {
       title: 'Hỗ trợ',

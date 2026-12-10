@@ -22,7 +22,21 @@ export interface DayPhoto {
   commentCount: number;
   isFixPhoto: boolean;
   uploader: { id: string; name: string };
+  /** Vai trò người gửi trong dự án — OWNER thì nhãn "Chủ nhà" (tím), không tính báo cáo cho thầu. */
+  uploaderRole?: 'OWNER' | 'MAIN_CONTRACTOR' | 'SUB_CONTRACTOR' | 'SUPERVISOR' | null;
   step: PhotoStepRef;
+}
+
+/** R4 — ảnh vật tư (hoá đơn, clip kiểm tra) và ảnh chấm công trong ngày, nhóm "Vật tư & nhân công". */
+export interface DayExtra {
+  id: string;
+  kind: 'INVOICE' | 'MATERIAL_CLIP' | 'LABOR';
+  objectKey: string;
+  createdAt: string;
+  takenAt: string | null;
+  label: string;
+  durationSec: number | null;
+  uploader: { id: string; name: string };
 }
 
 export interface PhotoDay {
@@ -30,6 +44,7 @@ export interface PhotoDay {
   photos: number;
   clips: number;
   items: DayPhoto[];
+  extras?: DayExtra[];
 }
 
 export interface PhotoDayCount {
@@ -90,6 +105,14 @@ export const SOURCE_META: Record<EvidenceSource, { label: string; bg: string }> 
   APP: { label: 'App', bg: '#16A34A' },
   ZALO: { label: 'Zalo', bg: '#0068FF' },
 };
+
+/** Nhãn nguồn trên ô ảnh (R4): Chủ nhà tím · Zalo xanh dương · Clip nâu · App xanh lá. */
+export function sourceBadge(item: { source: EvidenceSource; type: 'PHOTO' | 'VIDEO'; uploaderRole?: string | null }) {
+  if (item.uploaderRole === 'OWNER') return { label: 'Chủ nhà', bg: '#7C3AED' };
+  if (item.source === 'ZALO') return SOURCE_META.ZALO;
+  if (item.type === 'VIDEO') return { label: 'Clip', bg: '#92400E' };
+  return SOURCE_META.APP;
+}
 
 /** Màu ghim theo số thứ tự; ghim đã có ảnh sau khi sửa thì xanh lá. */
 const PIN_COLORS = ['#DC2626', '#F59E0B', '#7C3AED', '#2563EB', '#DB2777'];

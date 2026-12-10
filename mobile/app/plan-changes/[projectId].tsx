@@ -13,11 +13,20 @@ const TYPE_META: Record<string, { label: string; fg: string; bg: string }> = {
   ADD_PHASE: { label: 'THÊM HẠNG MỤC CHÍNH', fg: '#1D4ED8', bg: '#DBEAFE' },
   ADD_STEP: { label: 'THÊM BƯỚC NHỎ', fg: '#15803D', bg: '#DCFCE7' },
   REMOVE_STEP: { label: 'BỎ BƯỚC NHỎ', fg: '#B91C1C', bg: '#FEE2E2' },
-  REMOVE_PHASE: { label: 'BỎ BƯỚC', fg: '#B91C1C', bg: '#FEE2E2' },
+  REMOVE_PHASE: { label: 'BỎ HẠNG MỤC', fg: '#B91C1C', bg: '#FEE2E2' },
   ADJUST_DURATION: { label: 'ĐỔI THỜI GIAN', fg: '#B45309', bg: '#FEF3C7' },
   REORDER_PHASES: { label: 'ĐỔI THỨ TỰ', fg: '#6D28D9', bg: '#EDE9FE' },
   IMPORT_SCHEDULE: { label: 'TIẾN ĐỘ MỚI', fg: '#6D28D9', bg: '#EDE9FE' },
 };
+
+/** Z1b — chia danh sách theo loại: thêm hạng mục chính / thêm bước nhỏ / bỏ bước / khác. */
+const SECTIONS: { title: string; types: string[] }[] = [
+  { title: 'Thêm hạng mục chính', types: ['ADD_PHASE'] },
+  { title: 'Thêm bước nhỏ', types: ['ADD_STEP'] },
+  { title: 'Bỏ bước / hạng mục', types: ['REMOVE_STEP', 'REMOVE_PHASE'] },
+  { title: 'Thay đổi khác', types: ['ADJUST_DURATION', 'REORDER_PHASES', 'IMPORT_SCHEDULE'] },
+];
+const sectionOf = (type: string) => SECTIONS.findIndex((x) => x.types.includes(type));
 
 const isCustom = (code: string) => code.startsWith('CUSTOM');
 const fmtTime = (iso: string) => {
@@ -143,7 +152,9 @@ export default function PlanChangesReview() {
   if (phasesQ.isError) return <ErrorView fullScreen error={phasesQ.error} onRetry={phasesQ.refetch} />;
   if (!phasesQ.data || !changesQ.data) return <LoadingView fullScreen />;
 
-  const pending = changesQ.data.filter((r) => r.status === 'PROPOSED').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const pending = changesQ.data
+    .filter((r) => r.status === 'PROPOSED')
+    .sort((a, b) => sectionOf(a.type) - sectionOf(b.type) || a.createdAt.localeCompare(b.createdAt));
   const mine = pending.filter((r) => r.targetApproverRole === myRole);
   const latest = pending[pending.length - 1];
   const sender = latest ? (latest.targetApproverRole === 'OWNER' ? 'Thầu' : 'Chủ nhà') : null;
@@ -177,13 +188,22 @@ export default function PlanChangesReview() {
 
         {pending.length === 0 && <Text style={styles.empty}>Không có thay đổi nào đang chờ duyệt.</Text>}
 
-        {pending.map((req) => {
+        {pending.map((req, idx) => {
+          const sec = sectionOf(req.type);
+          const header = idx === 0 || sectionOf(pending[idx - 1].type) !== sec;
+          const count = pending.filter((r) => sectionOf(r.type) === sec).length;
           const meta = TYPE_META[req.type] ?? TYPE_META.REORDER_PHASES;
           const d = describe(req, phasesQ.data);
           const canDecide = req.targetApproverRole === myRole;
           const thisBusy = decide.isPending && decide.variables?.id === req.id;
           return (
-            <View key={req.id} style={styles.card}>
+            <View key={req.id}>
+            {header && (
+              <Text style={styles.section}>
+                {SECTIONS[sec]?.title ?? 'Thay đổi khác'} ({count})
+              </Text>
+            )}
+            <View style={styles.card}>
               <View style={styles.cardTop}>
                 <View style={[styles.typeChip, { backgroundColor: meta.bg }]}>
                   <Text style={[styles.typeChipText, { color: meta.fg }]}>{meta.label}</Text>
@@ -247,6 +267,7 @@ export default function PlanChangesReview() {
                 </Text>
               )}
             </View>
+            </View>
           );
         })}
       </ScrollView>
@@ -259,7 +280,10 @@ export default function PlanChangesReview() {
             onPress={() =>
               Alert.alert('Duyệt tất cả?', `Áp dụng ${mine.length} thay đổi vào kế hoạch thi công.`, [
                 { text: 'Huỷ', style: 'cancel' },
-                { text: 'Duyệt tất cả', onPress: () => approveAll.mutate(mine.map((r) => r.id)) },
+                {
+                  text: 'Duyệt tất cả',
+                  onPress: () => approveAll.mutate([...mine].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => r.id)),
+                },
               ])
             }
           >
@@ -275,6 +299,7 @@ export default function PlanChangesReview() {
 }
 
 const styles = StyleSheet.create({
+  section: { fontSize: 13, fontWeight: '800', color: colors.textMuted, marginTop: 14, marginBottom: 6, textTransform: 'none' },
   container: { flex: 1, backgroundColor: colors.bg },
   hTitle: { fontSize: 18, fontWeight: '800', color: colors.primary },
   hSub: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
