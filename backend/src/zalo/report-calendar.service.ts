@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { NotificationsService } from '../notifications/notifications.service';
+import { projectWritable } from '../billing/read-only.middleware';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectsService } from '../projects/projects.service';
 import {
@@ -179,11 +180,18 @@ export class ReportCalendarService {
 
   // ── job tự động ────────────────────────────────────────────────────────────
 
-  private activeProjects() {
-    return this.prisma.project.findMany({
+  /**
+   * Dự án đang thi công có thầu chính. Mặc định bỏ dự án hết gói (chỉ đọc): không tạo báo cáo được
+   * nữa thì không soạn việc, không nhắc, không đánh ✕ ngày đó.
+   */
+  private async activeProjects(writableOnly = true) {
+    const list = await this.prisma.project.findMany({
       where: { status: 'ACTIVE', members: { some: { role: 'MAIN_CONTRACTOR' } } },
       select: { id: true, name: true, reportChannel: true, zaloProjectId: true, constructionStartDate: true, createdAt: true },
     });
+    if (!writableOnly) return list;
+    const ok = await Promise.all(list.map((p) => projectWritable(this.prisma, p.id)));
+    return list.filter((_, i) => ok[i]);
   }
 
   /** Hôm nay đã có báo cáo / được duyệt nghỉ chưa. */
@@ -290,7 +298,7 @@ export class ReportCalendarService {
   @Cron('0 8 1 * *', TZ)
   async monthlySummary() {
     const lastMonth = addDays(`${vnDate().slice(0, 7)}-01`, -1).slice(0, 7);
-    for (const p of await this.activeProjects()) {
+    for (const p of await this.activeProjects(false)) {
       try {
         const m = await this.computeMonth(p.id, lastMonth);
         if (!m.stats.required) continue;
