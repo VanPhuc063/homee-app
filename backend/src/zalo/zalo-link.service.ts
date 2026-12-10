@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, ReportChannel } from '@prisma/client';
+import { Cron } from '@nestjs/schedule';
 import { createHmac, randomInt } from 'crypto';
+import { projectWritable } from '../billing/read-only.middleware';
 import { decryptToken } from '../google-drive/crypto.util';
 import { DriveStorageService } from '../google-drive/drive-storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -295,14 +297,51 @@ export class ZaloLinkService {
     await this.botRequest('DELETE', zaloProjectId, null);
   }
 
-  private async botRequest(method: 'PUT' | 'DELETE', zaloProjectId: string, payload: object | null) {
+  /** Trạng thái "dừng lưu tệp" đã báo bot thành công (mã công trình bot → paused). Khởi động lại thì báo lại hết. */
+  private pausePushed = new Map<string, boolean>();
+
+  /**
+   * Mỗi 5 phút: gói dự án hết hạn ⇒ báo bot dừng tải ảnh/tệp lên Drive; gia hạn ⇒ báo mở lại.
+   * Chỉ gọi bot khi trạng thái đổi so với lần báo được gần nhất (bot lưu cờ trên đĩa).
+   */
+  @Cron('*/5 * * * *')
+  async syncUploadPause() {
+    if (!process.env.ZALO_BOT_URL) return;
+    const linked = await this.prisma.project.findMany({
+      where: { zaloProjectId: { not: null } },
+      select: { id: true, zaloProjectId: true },
+    });
+    for (const p of linked) {
+      const paused = !(await projectWritable(this.prisma, p.id));
+      if (this.pausePushed.get(p.zaloProjectId!) === paused) continue;
+      try {
+        const res = await this.botRequest('PUT', p.zaloProjectId!, { paused, reason: paused ? 'Gói dự án trên app đã hết hạn' : '' }, 'upload-pause');
+        if (res.ok) {
+          this.pausePushed.set(p.zaloProjectId!, paused);
+          if (paused) this.logger.log(`Báo bot dừng lưu tệp Zalo: dự án ${p.id} hết gói`);
+        } else {
+          // 404: bot chưa có công trình này hoặc bot bản cũ — không ghi nhớ, 5 phút sau thử lại.
+          this.logger.warn(`Báo bot upload-pause ${p.id} lỗi HTTP ${res.status}`);
+        }
+      } catch (e) {
+        this.logger.warn(`Báo bot upload-pause ${p.id} lỗi: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  private async botRequest(
+    method: 'PUT' | 'DELETE',
+    zaloProjectId: string,
+    payload: object | null,
+    endpoint: 'drive-token' | 'upload-pause' = 'drive-token',
+  ) {
     const base = process.env.ZALO_BOT_URL?.replace(/\/+$/, '');
     const secret = process.env.ZALO_WEBHOOK_SECRET ?? '';
     if (!base || secret.length < 16) throw new Error('Chưa cấu hình ZALO_BOT_URL / ZALO_WEBHOOK_SECRET');
     const body = payload ? JSON.stringify(payload) : '';
     const ts = String(Math.floor(Date.now() / 1000));
     const sig = 'sha256=' + createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
-    return fetch(`${base}/api/projects/${encodeURIComponent(zaloProjectId)}/drive-token`, {
+    return fetch(`${base}/api/projects/${encodeURIComponent(zaloProjectId)}/${endpoint}`, {
       method,
       body: body || undefined,
       headers: {
