@@ -23,8 +23,9 @@ import {
 } from '@/reports/photoTypes';
 import { useAuth } from '@/store/auth';
 import { CHIP_HIT_SLOP, colors, roleLabel } from '@/theme';
-import type { Project } from '@/types';
-import { CalendarView } from '../../calendar/[projectId]';
+import { ReportCalendar, useReportMonth } from '@/report/ReportCalendar';
+import { TodayReportCard } from '@/report/TodayReportCard';
+import type { Project, ProjectRole } from '@/types';
 import ProjectTimeline from './progress';
 
 type Mode = 'daily' | 'calendar' | 'progress';
@@ -87,9 +88,9 @@ export default function ReportsTab() {
       </View>
       <View style={{ flex: 1 }}>
         {mode === 'daily' && !!id && (
-          <DailyPhotos projectId={id} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
+          <DailyPhotos projectId={id} role={myRole} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
         )}
-        {mode === 'calendar' && !!id && <CalendarView projectId={id} />}
+        {mode === 'calendar' && !!id && <ReportCalendarTab projectId={id} />}
         {mode === 'progress' && <ProjectTimeline />}
       </View>
     </View>
@@ -142,7 +143,34 @@ function groupByHour(items: DayPhoto[]): Group[] {
   return [...map.entries()].sort((a, b) => b[0] - a[0]).map(([, g]) => g);
 }
 
-function DailyPhotos({ projectId, isContractor }: { projectId: string; isContractor: boolean }) {
+/**
+ * R2 — Báo cáo › Lịch: lịch báo cáo tháng (✓/✕). Lịch thi công (theo tiến độ) mở ở màn riêng.
+ */
+function ReportCalendarTab({ projectId }: { projectId: string }) {
+  const router = useRouter();
+  const [month, setMonth] = useState(() => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7));
+  const { data, refetch, isRefetching } = useReportMonth(projectId, month);
+  return (
+    <ScrollView
+      contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
+      refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+    >
+      <ReportCalendar data={data} month={month} onMonth={setMonth} />
+      <View style={styles.calLinks}>
+        <TouchableOpacity style={styles.calLink} onPress={() => router.push(`/report-month/${projectId}?month=${month}`)}>
+          <Feather name="bar-chart-2" size={16} color={colors.primary} />
+          <Text style={styles.calLinkText}>Tổng kết tháng</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.calLink} onPress={() => router.push(`/calendar/${projectId}`)}>
+          <Feather name="calendar" size={16} color={colors.primary} />
+          <Text style={styles.calLinkText}>Lịch thi công</Text>
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+}
+
+function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isContractor: boolean; role?: ProjectRole }) {
   const router = useRouter();
   const todayIso = localIso(new Date());
   const [date, setDate] = useState(todayIso);
@@ -187,6 +215,9 @@ function DailyPhotos({ projectId, isContractor }: { projectId: string; isContrac
         />
       }
     >
+      <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+        <TodayReportCard projectId={projectId} role={role} />
+      </View>
       {/* Dải tuần CN → T7, dưới mỗi ngày là số ảnh */}
       <View style={styles.weekRow}>
         <TouchableOpacity onPress={() => shiftWeek(-7)} hitSlop={CHIP_HIT_SLOP} style={styles.weekArrow}>
@@ -375,4 +406,18 @@ const styles = StyleSheet.create({
   empty: { textAlign: 'center', color: colors.textMuted },
   logLink: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 10, backgroundColor: colors.primaryLight, marginTop: 4 },
   logLinkText: { flex: 1, color: colors.primary, fontWeight: '700', fontSize: 13 },
+  calLinks: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  calLink: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  calLinkText: { fontSize: 13, fontWeight: '700', color: colors.text },
 });

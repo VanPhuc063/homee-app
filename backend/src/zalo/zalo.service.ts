@@ -20,7 +20,7 @@ const KINDS = new Set(['text', 'image', 'video', 'audio', 'file', 'sticker', 'li
 const SOURCES = new Set(['live', 'backlog', 'history']);
 
 /** Thân sự kiện bot gửi — xem WEBHOOK.md của zalo-nhom-drive. */
-interface WebhookEvent {
+export interface WebhookEvent {
   id: string;
   event: 'message.created' | 'message.updated';
   created_at: string;
@@ -58,8 +58,8 @@ export class ZaloService {
 
   // ── webhook ────────────────────────────────────────────────────────────────
 
-  /** Kiểm chữ ký trên body gốc, rồi upsert tin theo `data.id`. Trả 2xx = bot thôi gửi lại. */
-  async handleWebhook(raw: Buffer | undefined, ts: string | undefined, sig: string | undefined) {
+  /** Kiểm chữ ký trên body gốc rồi trả sự kiện đã parse (controller chia theo loại sự kiện). */
+  verifyAndParse(raw: Buffer | undefined, ts: string | undefined, sig: string | undefined): { event?: string; data?: any } {
     const secret = process.env.ZALO_WEBHOOK_SECRET ?? '';
     if (secret.length < 16) {
       // 503 để bot tự thử lại (tới 72 giờ) thay vì mất tin trong lúc chưa cấu hình xong.
@@ -68,23 +68,28 @@ export class ZaloService {
     }
     if (!raw?.length) throw new BadRequestException('Thiếu body');
     this.verifySignature(secret, raw, ts, sig);
-
-    let ev: WebhookEvent;
     try {
-      ev = JSON.parse(raw.toString('utf8'));
+      return JSON.parse(raw.toString('utf8'));
     } catch {
       throw new BadRequestException('Body không phải JSON');
     }
-    if (ev?.event !== 'message.created' && ev?.event !== 'message.updated') {
-      // Sự kiện lạ (bot bản mới hơn) — nhận cho bot khỏi gửi lại, không làm gì.
-      return { ok: true, ignored: true };
-    }
+  }
+
+  /** Upsert tin theo `data.id`. Trả 2xx = bot thôi gửi lại. */
+  async handleMessage(ev: WebhookEvent) {
     const row = this.toRow(ev);
     const project = await this.prisma.project.findUnique({
       where: { zaloProjectId: row.zaloProjectId },
       select: { id: true },
     });
     await this.upsert(row, project?.id ?? null);
+    if (project && row.senderUid && !row.senderIsSelf) {
+      await this.prisma.zaloSender.upsert({
+        where: { projectId_uid: { projectId: project.id, uid: row.senderUid } },
+        create: { projectId: project.id, uid: row.senderUid, name: row.senderName, lastSeen: row.sentAt },
+        update: { name: row.senderName, lastSeen: row.sentAt },
+      });
+    }
     return { ok: true };
   }
 

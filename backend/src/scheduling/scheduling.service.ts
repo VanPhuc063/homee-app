@@ -46,6 +46,33 @@ export class SchedulingService {
     return member;
   }
 
+  /** Bước có lịch CPM bao trùm ngày `dateStr` (YYYY-MM-DD) — gợi ý danh sách việc hôm nay (Z5). */
+  async plannedStepIdsOn(projectId: string, dateStr: string): Promise<string[]> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { constructionStartDate: true },
+    });
+    const phases = await this.prisma.phase.findMany({
+      where: { projectId },
+      orderBy: { order: 'asc' },
+      include: {
+        steps: {
+          orderBy: { order: 'asc' },
+          include: {
+            evidences: { select: { createdAt: true } },
+            approvals: { select: { level: true, decision: true, createdAt: true } },
+          },
+        },
+      },
+    });
+    const steps = phases.flatMap((p) => p.steps);
+    if (!steps.length) return [];
+    const day = new Date(`${dateStr}T00:00:00Z`);
+    return computeSchedule(this.toCpmInput(steps), project?.constructionStartDate ?? new Date())
+      .filter((r) => toDateOnly(r.plannedStart) <= day && day <= toDateOnly(r.plannedEnd))
+      .map((r) => r.stepId);
+  }
+
   private loadStepsForProject(projectId: string) {
     return this.prisma.step.findMany({
       where: { phase: { projectId } },

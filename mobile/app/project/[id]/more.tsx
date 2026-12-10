@@ -8,7 +8,7 @@ import type { Project } from '@/types';
 import { Feather } from '@/components/Feather';
 import { colors } from '@/theme';
 
-type Icon = 'dollar-sign' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
+type Icon = 'dollar-sign' | 'message-circle' | 'download' | 'file-text' | 'shopping-cart' | 'trending-up' | 'share-2' | 'settings' | 'help-circle';
 
 const SUPPORT_EMAIL = 'tiennln.work@gmail.com';
 
@@ -39,6 +39,13 @@ export default function MoreScreen() {
           },
         ]
       : []),
+    {
+      title: 'Cách báo cáo hằng ngày',
+      hint: 'Trong app hoặc qua nhóm Zalo · mã công trình · cập nhật từ Zalo',
+      icon: 'message-circle',
+      color: '#0068FF',
+      onPress: () => router.push(`/report-channel/${id}`),
+    },
     {
       title: 'Xuất báo cáo PDF',
       hint: 'Nhật ký thi công đầy đủ, gửi khách hàng/chủ đầu tư',

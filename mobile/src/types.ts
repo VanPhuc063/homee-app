@@ -790,3 +790,70 @@ export type ReportFeedItem =
       note: string | null;
       objectKey: string;
     };
+
+/// Z2 — cách báo cáo hằng ngày + nhóm Zalo công trình (ReportController backend).
+export interface ReportChannelInfo {
+  channel: 'APP' | 'ZALO';
+  code: string | null;
+  linked: { groupName: string; linkedAt: string | null } | null;
+  pending: { groupName: string; linkedBy: string; at: string } | null;
+  drive: {
+    hasAccount: boolean;
+    botStatus: 'ok' | 'auth_lost' | 'quota_full' | 'file_deleted' | null;
+    botDetail: string | null;
+    botStatusAt: string | null;
+    syncedAt: string | null;
+    syncError: string | null;
+  };
+  botConfigured: boolean;
+  senders: { uid: string; name: string; userId: string | null }[];
+}
+
+export interface ZaloPlanItem {
+  no: number;
+  stepId: string;
+  name: string;
+  phaseCode?: string;
+}
+
+export type ZaloItemKind = 'STEP' | 'NEW_SUBSTEP' | 'UNSORTED' | 'IGNORED' | 'DAY_OFF';
+
+export interface ZaloReportItem {
+  id: string;
+  kind: ZaloItemKind;
+  senderName: string;
+  command: string | null;
+  taskNo: number | null;
+  stepId: string | null;
+  stepName: string | null;
+  phaseCode: string | null;
+  markDone: boolean;
+  newStepName: string | null;
+  note: string | null;
+  manual: boolean;
+  firstAt: string;
+  appliedAt: string | null;
+  result: { evidenceIds?: string[]; planChangeId?: string; error?: string } | null;
+  media: { kind: string; driveFileId: string | null; url: string | null; status: string | null; sentAt: string }[];
+}
+
+/// Z4 — cập nhật từ Zalo trong 1 ngày.
+export interface ZaloDay {
+  date: string;
+  linked: boolean;
+  plan: { items: ZaloPlanItem[]; auto: boolean; text: string };
+  items: ZaloReportItem[];
+  counts: { total: number; unsorted: number; pending: number };
+  summaryText: string;
+  steps: { id: string; name: string; status: Step['status']; phaseCode: string; phaseName: string }[];
+}
+
+/// R2/R3 — lịch báo cáo tháng.
+export type ReportDayStatus = 'DONE' | 'MISSED' | 'OFF' | 'TODAY' | 'WEEKEND' | 'FUTURE' | 'NONE';
+export interface ReportMonth {
+  month: string;
+  projectName: string;
+  today: string;
+  days: { date: string; status: ReportDayStatus; photos: number; offStatus: 'REQUESTED' | 'APPROVED' | 'REJECTED' | null; offReason: string | null }[];
+  stats: { required: number; done: number; missed: number; off: number; rate: number | null };
+}

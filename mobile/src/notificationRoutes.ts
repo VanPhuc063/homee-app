@@ -56,6 +56,19 @@ export function resolveNotificationRoute(n: Notification): string | null {
     case 'PHASE_REORDERED':
       return projectId ? `/plan/${projectId}` : null;
 
+    case 'ZALO_LINK_PENDING':
+    case 'DRIVE_BOT_STATUS':
+      return projectId ? `/report-channel/${projectId}` : null;
+    case 'ZALO_DAY_PLAN':
+    case 'ZALO_DAY_PENDING':
+      return projectId ? `/zalo-day/${projectId}${typeof data.date === 'string' ? `?date=${data.date}` : ''}` : null;
+    case 'REPORT_REMINDER':
+    case 'REPORT_MISSED':
+    case 'REPORT_OFF_REQUESTED':
+    case 'REPORT_OFF_DECIDED':
+      return projectId ? `/project/${projectId}/reports` : null;
+    case 'REPORT_MONTHLY':
+      return projectId ? `/report-month/${projectId}${typeof data.month === 'string' ? `?month=${data.month}` : ''}` : null;
     case 'DAILY_PROGRESS_REMINDER':
       return projectId ? `/project/${projectId}` : null;
 
