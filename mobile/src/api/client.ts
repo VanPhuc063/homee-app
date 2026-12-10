@@ -28,7 +28,7 @@ async function refreshAccessToken(): Promise<string | null> {
 /** Mã lỗi backend → câu dễ hiểu (AI_PREMIUM_REQUIRED giữ nguyên để màn AI nhận diện). */
 function friendlyError(message: string): string {
   if (message === 'PROJECT_READ_ONLY') {
-    return 'Dự án đang ở chế độ chỉ xem vì đã hết dùng thử. Người tạo dự án cần gia hạn gói để tiếp tục cập nhật.';
+    return 'Gói của dự án đã hết hạn nên đang khoá tạo báo cáo mới. Vẫn xem và xuất PDF được; người đăng ký gia hạn xong là mở lại ngay.';
   }
   if (message === 'AI_DISABLED') return 'Tính năng AI đang tạm tắt.';
   return message;

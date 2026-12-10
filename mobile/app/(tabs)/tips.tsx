@@ -9,7 +9,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { colors } from '@/theme';
 import type { Tip } from '@/types';
 
-const CATEGORIES = ['Tất cả', 'Phần thô', 'Hoàn thiện', 'Mẹo hay'];
+const CATEGORIES = ['Tất cả', 'Phần thô', 'Hoàn thiện', 'Chống thấm', 'Mẹo hay'];
 
 const fmtTipDate = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 

@@ -37,6 +37,22 @@ import type {
   Step,
 } from '@/types';
 
+/** Z1 — đánh dấu thay đổi chưa áp dụng: chưa gửi (trong danh sách chờ) hoặc đã gửi, chờ duyệt. */
+interface PendingMark {
+  label: string;
+  undo?: () => void;
+}
+interface PendingMarks {
+  removeStep: Record<string, PendingMark>;
+  removePhase: Record<string, PendingMark>;
+  addStep: Record<string, (PendingMark & { name: string; minPhotos?: number; requiresVideo?: boolean; mandatory?: boolean })[]>;
+}
+interface Queued {
+  key: string;
+  type: PlanChangeType;
+  payload: Record<string, any>;
+}
+
 function formatTime(iso: string) {
   const d = new Date(iso);
   return d.toLocaleString('vi-VN', {
@@ -193,7 +209,11 @@ function PhasePlanCard({
   onLayoutRow,
   onDragEndRow,
   onDragStart,
+  search,
+  marks,
 }: {
+  search: string;
+  marks: PendingMarks;
   phase: Phase;
   index: number;
   canEdit: boolean;
@@ -218,7 +238,13 @@ function PhasePlanCard({
   const [floorPromptStepId, setFloorPromptStepId] = useState<string | null>(null);
   const [newFloorLabel, setNewFloorLabel] = useState('');
 
-  const canRemovePhase = (canEdit || canPropose) && phase.status === 'LOCKED';
+  const phaseMark = marks.removePhase[phase.id];
+  const canRemovePhase = (canEdit || canPropose) && phase.status === 'LOCKED' && !phaseMark;
+  const q = search.trim().toLowerCase();
+  const phaseMatch = !!q && `${phase.code} ${phase.name}`.toLowerCase().includes(q);
+  const shownSteps = q && !phaseMatch ? phase.steps.filter((s) => s.name.toLowerCase().includes(q)) : phase.steps;
+  const isOpen = expanded || !!q;
+  const addMarks = marks.addStep[phase.id] ?? [];
 
   const addStep = useMutation({
     mutationFn: () =>
@@ -358,6 +384,8 @@ function PhasePlanCard({
     };
   });
 
+  if (q && !phaseMatch && shownSteps.length === 0) return null;
+
   return (
     <Animated.View
       style={[styles.phaseCard, animatedStyle]}
@@ -388,6 +416,10 @@ function PhasePlanCard({
                 accessibilityLabel={canEdit ? 'Xoá hạng mục' : 'Đề xuất xoá hạng mục'}
                 onPress={(e) => {
                   e.stopPropagation();
+                  if (!canEdit) {
+                    onPropose('REMOVE_PHASE', { phaseId: phase.id });
+                    return;
+                  }
                   Alert.alert(
                     canEdit ? 'Xoá hạng mục này?' : 'Đề xuất xoá hạng mục này?',
                     `"${phase.name}" và toàn bộ ${phase.steps.length} bước bên trong sẽ ${
@@ -415,6 +447,17 @@ function PhasePlanCard({
         </TouchableOpacity>
       </View>
 
+      {!!phaseMark && (
+        <View style={styles.pendingRow}>
+          <Text style={styles.pendingText}>Xoá cả hạng mục · {phaseMark.label}</Text>
+          {phaseMark.undo && (
+            <TouchableOpacity hitSlop={HIT_SLOP} onPress={phaseMark.undo}>
+              <Text style={styles.undoText}>Hoàn tác</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       <DurationRow
         phase={phase}
         canEdit={canEdit}
@@ -423,24 +466,36 @@ function PhasePlanCard({
         onPropose={(days) => onPropose('ADJUST_DURATION', { phaseId: phase.id, plannedDurationDays: days })}
       />
 
-      {expanded && (
+      {isOpen && (
         <View>
-          {phase.steps.map((s) => {
+          {shownSteps.map((s) => {
+            const rm = marks.removeStep[s.id];
+            // Thầu đề xuất bỏ cả bước bắt buộc được (chủ nhà duyệt mới bỏ) — Z1.
             const canRemoveStep =
-              (canEdit || canPropose) && (!s.mandatory || isOwner) && s.status === 'LOCKED';
+              (canEdit ? !s.mandatory || isOwner : canPropose) && s.status === 'LOCKED' && !rm;
             const canDuplicateFloor = (canEdit || canPropose) && !!s.floorLabel;
             return (
               <View key={s.id}>
               <View style={styles.stepRow}>
                 <Link href={`/step/${s.id}`} asChild>
                   <TouchableOpacity style={{ flex: 1 }} activeOpacity={0.6}>
-                    <Text style={styles.stepName}>
+                    <Text style={[styles.stepName, !!rm && styles.struck]}>
                       {s.order}. {s.name}
                       {s.mandatory && <Text style={{ color: colors.danger }}> * bắt buộc</Text>}
                     </Text>
                     <Text style={styles.stepMeta}>
                       Tối thiểu {s.minPhotos} ảnh{s.requiresVideo ? ' · Cần video' : ''}
                     </Text>
+                    {!!rm && (
+                      <View style={[styles.pendingRow, { marginTop: 4 }]}>
+                        <Text style={styles.pendingText}>Xoá bước · {rm.label}</Text>
+                        {rm.undo && (
+                          <TouchableOpacity hitSlop={HIT_SLOP} onPress={rm.undo}>
+                            <Text style={styles.undoText}>Hoàn tác</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
                   </TouchableOpacity>
                 </Link>
                 {canDuplicateFloor && (
@@ -460,8 +515,10 @@ function PhasePlanCard({
                     style={[styles.removeStepBtn, removeStep.isPending && { opacity: 0.5 }]}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     onPress={() =>
-                      Alert.alert(
-                        canEdit ? (s.mandatory ? 'Xóa bước bắt buộc?' : 'Xóa bước thương lượng?') : 'Đề xuất xoá bước này?',
+                      !canEdit
+                        ? onPropose('REMOVE_STEP', { stepId: s.id })
+                        : Alert.alert(
+                        s.mandatory ? 'Xóa bước bắt buộc?' : 'Xóa bước thương lượng?',
                         s.name,
                         [
                         { text: 'Hủy', style: 'cancel' },
@@ -475,12 +532,12 @@ function PhasePlanCard({
                     }
                   >
                     <Feather name="trash-2" size={13} color={colors.danger} />
-                    <Text style={styles.removeStepText}>{canEdit ? 'Xóa' : 'Đề xuất xoá'}</Text>
+                    <Text style={styles.removeStepText}>{canEdit || !s.mandatory ? 'Xóa' : 'Yêu cầu bỏ'}</Text>
                   </TouchableOpacity>
                 )}
-                {(canEdit || canPropose) && !canRemoveStep && (
+                {(canEdit || canPropose) && !canRemoveStep && !rm && (
                   <Text style={styles.mandatoryHint}>
-                    {s.mandatory ? 'Bắt buộc, không xoá được' : 'Đã bắt đầu, không xoá được'}
+                    {s.status !== 'LOCKED' ? 'Đã bắt đầu, không xoá được' : 'Bắt buộc, không xoá được'}
                   </Text>
                 )}
               </View>
@@ -509,22 +566,35 @@ function PhasePlanCard({
             );
           })}
 
-          {(canEdit || canPropose) && (
+          {addMarks.map((a, i) => (
+            <View key={`add-${i}`} style={[styles.stepRow, styles.newStepRow]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.stepName}>
+                  + {a.name}
+                  {a.mandatory && <Text style={{ color: colors.danger }}> * bắt buộc</Text>}
+                </Text>
+                <Text style={styles.stepMeta}>
+                  Bước mới · {a.label} · tối thiểu {a.minPhotos ?? 1} ảnh{a.requiresVideo ? ' · cần video' : ''}
+                </Text>
+              </View>
+              {a.undo && (
+                <TouchableOpacity hitSlop={HIT_SLOP} onPress={a.undo}>
+                  <Text style={styles.undoText}>Hoàn tác</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ))}
+
+          {(canEdit || canPropose) && !q && (
             <View style={styles.addForm}>
               <Text style={styles.addFormLabel}>
-                {canEdit ? 'Thêm bước thương lượng cho hạng mục này' : 'Đề xuất thêm bước cho hạng mục này'}
+                {canEdit ? 'Thêm bước nhỏ cho hạng mục này' : 'Thêm bước nhỏ (vào danh sách chờ gửi chủ nhà duyệt)'}
               </Text>
               <TextInput
                 style={styles.input}
                 placeholder="Tên bước (VD: Ốp gạch trang trí bếp)"
                 value={name}
                 onChangeText={setName}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Tiêu chí đạt (tùy chọn)"
-                value={acceptance}
-                onChangeText={setAcceptance}
               />
               <View style={styles.row}>
                 <Text style={styles.smallLabel}>Số ảnh tối thiểu</Text>
@@ -554,7 +624,7 @@ function PhasePlanCard({
                 onPress={submitAddStep}
               >
                 <Text style={styles.submitText}>
-                  {addStep.isPending ? 'Đang thêm…' : canEdit ? 'Thêm bước' : 'Đề xuất thêm bước'}
+                  {addStep.isPending ? 'Đang thêm…' : '+ Thêm'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -646,9 +716,46 @@ export default function PlanEditor() {
     onError: (e) => Alert.alert('Không gửi được đề xuất', (e as Error).message),
   });
 
+  // Z1 — thầu (hoặc chủ nhà lúc thi công) gom thay đổi vào danh sách chờ, bấm "Gửi … duyệt" 1 lần.
+  const [queue, setQueue] = useState<Queued[]>([]);
+  const [search, setSearch] = useState('');
+  const approverLabel = myRole === 'OWNER' ? 'thầu chính' : 'chủ nhà';
   const onPropose = (type: PlanChangeType, payload: Record<string, any>) => {
-    proposeChange.mutate({ type, payload });
+    setQueue((q) => [...q, { key: `${Date.now()}-${q.length}`, type, payload }]);
   };
+  const undoQueued = (key: string) => setQueue((q) => q.filter((x) => x.key !== key));
+  const sendBatch = useMutation({
+    mutationFn: () =>
+      api(`/projects/${projectId}/plan-changes/batch`, {
+        method: 'POST',
+        body: { items: queue.map(({ type, payload }) => ({ type, payload })) },
+      }),
+    onSuccess: () => {
+      const n = queue.length;
+      setQueue([]);
+      onChanged();
+      Alert.alert('Đã gửi', `${n} thay đổi đã gửi ${approverLabel} duyệt. Chưa duyệt thì chưa áp dụng vào kế hoạch.`);
+    },
+    onError: (e) => Alert.alert('Chưa gửi được', (e as Error).message),
+  });
+  const withdraw = useMutation({
+    mutationFn: (id: string) => api(`/plan-changes/${id}/withdraw`, { method: 'POST' }),
+    onSuccess: onChanged,
+    onError: (e) => Alert.alert('Không rút lại được', (e as Error).message),
+  });
+
+  const marks: PendingMarks = { removeStep: {}, removePhase: {}, addStep: {} };
+  const mark = (type: PlanChangeType, payload: Record<string, any>, m: PendingMark) => {
+    if (type === 'REMOVE_STEP') marks.removeStep[payload.stepId] = m;
+    else if (type === 'REMOVE_PHASE') marks.removePhase[payload.phaseId] = m;
+    else if (type === 'ADD_STEP') (marks.addStep[payload.phaseId] ??= []).push({ ...m, ...(payload as { name: string }) });
+  };
+  for (const r of pendingChanges)
+    mark(r.type, r.payload, {
+      label: `chờ ${r.targetApproverRole === 'OWNER' ? 'chủ nhà' : 'thầu chính'} duyệt`,
+      undo: r.requestedBy.id === user?.id ? () => withdraw.mutate(r.id) : undefined,
+    });
+  for (const qd of queue) mark(qd.type, qd.payload, { label: 'chưa gửi', undo: () => undoQueued(qd.key) });
 
   const addStandardPhaseSubmit = (code: string) => {
     if (canEdit) addStandardPhase.mutate(code);
@@ -779,6 +886,7 @@ export default function PlanEditor() {
   });
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={styles.container}
       contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
@@ -874,9 +982,16 @@ export default function PlanEditor() {
                     </View>
                   </>
                 ) : (
-                  <Text style={styles.waitingText}>
-                    Đang chờ {req.targetApproverRole === 'OWNER' ? 'chủ nhà' : 'thầu chính'} duyệt
-                  </Text>
+                  <View style={styles.queueRow}>
+                    <Text style={[styles.waitingText, { flex: 1 }]}>
+                      Đang chờ {req.targetApproverRole === 'OWNER' ? 'chủ nhà' : 'thầu chính'} duyệt
+                    </Text>
+                    {req.requestedBy.id === user?.id && (
+                      <TouchableOpacity hitSlop={HIT_SLOP} disabled={withdraw.isPending} onPress={() => withdraw.mutate(req.id)}>
+                        <Text style={styles.undoText}>Rút lại</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 )}
               </View>
             );
@@ -910,6 +1025,40 @@ export default function PlanEditor() {
         </View>
       )}
 
+      {queue.length > 0 && (
+        <View style={[styles.requestsBox, styles.queueBox]}>
+          <Text style={styles.addFormLabel}>Thay đổi chưa gửi ({queue.length})</Text>
+          <Text style={styles.requestMeta}>Chưa gửi thì chưa áp dụng. Bấm Hoàn tác để bỏ từng mục.</Text>
+          {queue.map((qd) => (
+            <View key={qd.key} style={styles.queueRow}>
+              <Text style={[styles.requestDesc, { flex: 1 }]}>
+                {describeRequest({ type: qd.type, payload: qd.payload } as PlanChangeRequest, phases)}
+              </Text>
+              <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => undoQueued(qd.key)}>
+                <Text style={styles.undoText}>Hoàn tác</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
+      )}
+
+      {(phases?.length ?? 0) > 0 && (
+        <View style={styles.searchBox}>
+          <Feather name="search" size={15} color={colors.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Tìm bước (VD: chống thấm, cốp pha)"
+            value={search}
+            onChangeText={setSearch}
+          />
+          {!!search && (
+            <TouchableOpacity hitSlop={HIT_SLOP} onPress={() => setSearch('')}>
+              <Feather name="x" size={15} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       {isLoading && <LoadingView />}
       {isError && <ErrorView error={error} onRetry={refetch} />}
       {(displayPhases ?? []).map((phase, index) => (
@@ -927,6 +1076,8 @@ export default function PlanEditor() {
           onLayoutRow={handleLayoutRow}
           onDragEndRow={handleDragEndRow}
           onDragStart={() => setScrollEnabled(false)}
+          search={search}
+          marks={marks}
         />
       ))}
 
@@ -948,7 +1099,7 @@ export default function PlanEditor() {
                 disabled={addStandardPhase.isPending || proposeChange.isPending}
                 onPress={() => addStandardPhaseSubmit(p.code)}
               >
-                <Text style={styles.addPhaseBtnText}>{canEdit ? 'Thêm' : 'Đề xuất'}</Text>
+                <Text style={styles.addPhaseBtnText}>{canEdit ? 'Thêm' : '+ Thêm'}</Text>
               </TouchableOpacity>
             </View>
           ))}
@@ -958,7 +1109,7 @@ export default function PlanEditor() {
       {(canEdit || canPropose) && (
         <View style={styles.availableBox}>
           <Text style={styles.addFormLabel}>
-            {canEdit ? 'Tạo hạng mục tuỳ chỉnh' : 'Đề xuất hạng mục tuỳ chỉnh'}
+            + Hạng mục chính{canEdit ? '' : ' (vào danh sách chờ gửi)'}
           </Text>
           <View style={styles.row}>
             <TextInput
@@ -977,7 +1128,7 @@ export default function PlanEditor() {
               disabled={!customName.trim() || addCustomPhase.isPending || proposeChange.isPending}
               onPress={addCustomPhaseSubmit}
             >
-              <Text style={styles.addPhaseBtnText}>{canEdit ? 'Tạo' : 'Đề xuất'}</Text>
+              <Text style={styles.addPhaseBtnText}>{canEdit ? 'Tạo' : '+ Thêm'}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1004,10 +1155,51 @@ export default function PlanEditor() {
         </TouchableOpacity>
       )}
     </ScrollView>
+    {queue.length > 0 && (
+      <View style={styles.sendBar}>
+        <Text style={styles.sendBarText}>{queue.length} thay đổi chưa gửi</Text>
+        <TouchableOpacity style={[styles.sendBtn, sendBatch.isPending && { opacity: 0.6 }]} disabled={sendBatch.isPending} onPress={() => sendBatch.mutate()}>
+          <Text style={styles.sendBtnText}>{sendBatch.isPending ? 'Đang gửi…' : `Gửi ${approverLabel} duyệt`}</Text>
+        </TouchableOpacity>
+      </View>
+    )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  struck: { textDecorationLine: 'line-through', color: colors.textMuted },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
+  pendingText: { fontSize: 12, color: '#B45309', fontWeight: '600' },
+  undoText: { fontSize: 12, color: colors.primary, fontWeight: '800' },
+  newStepRow: { backgroundColor: '#F0FDF4', borderRadius: 8, paddingHorizontal: 8 },
+  queueBox: { borderColor: '#FCD34D', backgroundColor: '#FFFBEB' },
+  queueRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14, color: colors.text },
+  sendBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: colors.card,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+  },
+  sendBarText: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.text },
+  sendBtn: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 11 },
+  sendBtnText: { color: '#fff', fontWeight: '800' },
   reviewAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',

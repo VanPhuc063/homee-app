@@ -2,21 +2,23 @@ import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/api/client';
 import { ErrorView, LoadingView } from '@/components/StateViews';
 import { Feather } from '@/components/Feather';
-import { mediaThumbUrl } from '@/media';
+import { mediaOpenUrl, mediaThumbUrl } from '@/media';
+import { OwnerUploadButton } from '@/reports/OwnerUpload';
 import { ReportStepPicker } from '@/reports/ReportStepPicker';
 import {
   REVIEW_META,
-  SOURCE_META,
+  sourceBadge,
   hhmm,
   localIso,
   parseIso,
   shortDayLabel,
   stepTitle,
   weekdayShort,
+  type DayExtra,
   type DayPhoto,
   type PhotoDay,
   type PhotoDayCount,
@@ -88,9 +90,17 @@ export default function ReportsTab() {
           ))}
         </View>
       </View>
+      {project?.readOnly && (
+        <View style={styles.lockBar}>
+          <Text style={styles.lockText}>
+            🔒 Gói đã hết hạn — khoá tạo báo cáo ngày mới. Vẫn xem ảnh, lịch, tiến độ và xuất PDF.
+            {project.isBillingOwner ? ' Gia hạn ở Thêm → Gói & thanh toán.' : ''}
+          </Text>
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         {mode === 'daily' && !!id && (
-          <DailyPhotos projectId={id} role={myRole} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
+          <DailyPhotos projectId={id} role={myRole} canManageDrive={project?.canManageDrive} isContractor={myRole === 'MAIN_CONTRACTOR' || myRole === 'SUB_CONTRACTOR'} />
         )}
         {mode === 'calendar' && !!id && <ReportCalendarTab projectId={id} />}
         {mode === 'progress' && !!id && !progressList && <GanttView projectId={id} onList={() => setProgressList(true)} />}
@@ -125,7 +135,14 @@ interface Group {
 
 function groupByStep(items: DayPhoto[]): Group[] {
   const map = new Map<string, Group>();
+  // Ảnh chủ nhà gửi gom riêng "Ảnh của chủ nhà" — không lẫn vào báo cáo của thầu.
+  const owner: Group = { key: 'owner', title: 'Ảnh của chủ nhà', uploaders: [], items: [] };
   for (const it of items) {
+    if (it.uploaderRole === 'OWNER') {
+      owner.items.push(it);
+      if (!owner.uploaders.includes(it.uploader.name)) owner.uploaders.push(it.uploader.name);
+      continue;
+    }
     const key = `${it.step.phaseCode}|${it.step.floorLabel ?? ''}`;
     const g = map.get(key) ?? { key, title: stepTitle(it.step), uploaders: [], items: [] };
     g.items.push(it);
@@ -133,7 +150,8 @@ function groupByStep(items: DayPhoto[]): Group[] {
     map.set(key, g);
   }
   // Bước có ảnh mới nhất lên trước
-  return [...map.values()].sort((a, b) => b.items[b.items.length - 1].createdAt.localeCompare(a.items[a.items.length - 1].createdAt));
+  const groups = [...map.values()].sort((a, b) => b.items[b.items.length - 1].createdAt.localeCompare(a.items[a.items.length - 1].createdAt));
+  return owner.items.length ? [...groups, owner] : groups;
 }
 
 function groupByHour(items: DayPhoto[]): Group[] {
@@ -180,7 +198,17 @@ function ReportCalendarTab({ projectId }: { projectId: string }) {
   );
 }
 
-function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isContractor: boolean; role?: ProjectRole }) {
+function DailyPhotos({
+  projectId,
+  isContractor,
+  role,
+  canManageDrive,
+}: {
+  projectId: string;
+  isContractor: boolean;
+  role?: ProjectRole;
+  canManageDrive?: boolean;
+}) {
   const router = useRouter();
   const todayIso = localIso(new Date());
   const [date, setDate] = useState(todayIso);
@@ -269,6 +297,19 @@ function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isC
           </View>
         )}
 
+        {role === 'OWNER' && (
+          <OwnerUploadButton
+            projectId={projectId}
+            canManageDrive={!!canManageDrive}
+            onUploaded={() => {
+              setDate(todayIso);
+              setWeekEnd(todayIso);
+              dayQ.refetch();
+              countsQ.refetch();
+            }}
+          />
+        )}
+
         <View style={styles.dayLine}>
           <Text style={styles.dayLineText}>
             {shortDayLabel(parseIso(date))}
@@ -292,13 +333,13 @@ function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isC
           <LoadingView />
         ) : dayQ.isError ? (
           <ErrorView error={dayQ.error} onRetry={dayQ.refetch} />
-        ) : !groups.length ? (
+        ) : !groups.length && !dayQ.data?.extras?.length ? (
           <View style={styles.emptyBox}>
             <Feather name="image" size={28} color={colors.locked} />
             <Text style={styles.empty}>Ngày này chưa có ảnh báo cáo.</Text>
           </View>
         ) : (
-          groups.map((g) => (
+          [...groups.map((g) => (
             <View key={g.key} style={styles.card}>
               <View style={styles.cardHead}>
                 <Text style={styles.cardTitle} numberOfLines={2}>
@@ -317,7 +358,27 @@ function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isC
                 ))}
               </View>
             </View>
-          ))
+          )),
+          !!dayQ.data?.extras?.length && (
+            <View key="extras" style={styles.card}>
+              <View style={styles.cardHead}>
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  Vật tư & nhân công
+                </Text>
+                <Text style={styles.cardPeople} numberOfLines={1}>
+                  {[...new Set(dayQ.data.extras.map((x) => x.uploader.name))].join(' · ')}
+                </Text>
+                <View style={styles.countBadge}>
+                  <Text style={styles.countText}>{dayQ.data.extras.length}</Text>
+                </View>
+              </View>
+              <View style={styles.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
+                {dayQ.data.extras.map((x) => (
+                  <ExtraTile key={x.id} item={x} size={tile} />
+                ))}
+              </View>
+            </View>
+          )]
         )}
 
         <TouchableOpacity style={styles.logLink} onPress={() => router.push(`/project/${projectId}/daily-log?date=${date}`)}>
@@ -330,8 +391,40 @@ function DailyPhotos({ projectId, isContractor, role }: { projectId: string; isC
   );
 }
 
+const EXTRA_META: Record<DayExtra['kind'], { label: string; bg: string }> = {
+  INVOICE: { label: 'Hoá đơn', bg: '#0F766E' },
+  MATERIAL_CLIP: { label: 'Clip', bg: '#92400E' },
+  LABOR: { label: 'Chấm công', bg: '#475569' },
+};
+
+/** Ô ảnh vật tư / chấm công — mở file gốc trên Drive (không có bình luận, đánh giá như ảnh bước). */
+function ExtraTile({ item, size }: { item: DayExtra; size: number }) {
+  const meta = EXTRA_META[item.kind];
+  return (
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={() => Linking.openURL(mediaOpenUrl(item.objectKey))}
+      style={[styles.tile, size ? { width: size, height: size } : { width: '32%', aspectRatio: 1 }]}
+    >
+      <Image source={{ uri: mediaThumbUrl(item.objectKey) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+      <View style={styles.tileShade} />
+      <View style={[styles.srcBadge, { backgroundColor: meta.bg }]}>
+        <Text style={styles.badgeText}>{meta.label}</Text>
+      </View>
+      {item.kind === 'MATERIAL_CLIP' && (
+        <View style={styles.play}>
+          <Feather name="play" size={16} color="#fff" />
+        </View>
+      )}
+      <Text style={styles.tileTime} numberOfLines={1}>
+        {hhmm(item.takenAt ?? item.createdAt)} · {item.label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 function PhotoTile({ item, size, onPress }: { item: DayPhoto; size: number; onPress: () => void }) {
-  const src = SOURCE_META[item.source];
+  const src = sourceBadge(item);
   const rev = item.review ? REVIEW_META[item.review] : null;
   return (
     <TouchableOpacity activeOpacity={0.85} onPress={onPress} style={[styles.tile, size ? { width: size, height: size } : { width: '32%', aspectRatio: 1 }]}>
@@ -368,6 +461,8 @@ const styles = StyleSheet.create({
   roleChip: { marginRight: 14, backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   roleChipText: { fontSize: 12, fontWeight: '700', color: colors.primary },
 
+  lockBar: { backgroundColor: '#FEF2F2', borderBottomWidth: 1, borderColor: '#FECACA', paddingHorizontal: 16, paddingVertical: 8 },
+  lockText: { fontSize: 12, color: colors.danger, fontWeight: '600' },
   ganttBack: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.card },
   ganttBackText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
   segmentWrap: { backgroundColor: colors.card, paddingHorizontal: 16, paddingBottom: 10 },

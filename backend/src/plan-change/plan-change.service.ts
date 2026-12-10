@@ -109,9 +109,9 @@ export class PlanChangeService {
       case 'REMOVE_STEP': {
         const step = await this.prisma.step.findUnique({ where: { id: payload.stepId } });
         if (!step) throw new NotFoundException('Không tìm thấy bước');
-        if (step.mandatory && !byOwner) {
-          throw new BadRequestException('Bước bắt buộc, chỉ chủ nhà mới xoá được');
-        }
+        // Bước bắt buộc: thầu không xoá trực tiếp được, nhưng gửi yêu cầu bỏ bước để chủ nhà duyệt
+        // (Z1). Chủ nhà thì duyệt/đề xuất bình thường.
+        void byOwner;
         if (step.status !== 'LOCKED') {
           throw new BadRequestException('Chỉ đề xuất xoá bước chưa thi công');
         }
@@ -230,6 +230,84 @@ export class PlanChangeService {
       data: { projectId, requestId: request.id },
     });
     return request;
+  }
+
+  /**
+   * Z1 — thầu gom nhiều thay đổi (thêm hạng mục, thêm bước, bỏ bước, đổi thời gian…) rồi bấm "Gửi
+   * chủ nhà duyệt" 1 lần: kiểm tra hết trước, lỗi 1 mục thì không tạo mục nào; gửi 1 thông báo.
+   */
+  async requestBatch(
+    projectId: string,
+    actorId: string,
+    dto: { items: { type: PlanChangeType; payload: PlanChangePayload; note?: string }[]; note?: string },
+  ) {
+    if (!dto.items?.length) throw new BadRequestException('Chưa có thay đổi nào');
+    if (dto.items.length > 50) throw new BadRequestException('Tối đa 50 thay đổi mỗi lần gửi');
+    const member = await this.projects.requireMember(projectId, actorId, ['MAIN_CONTRACTOR', 'OWNER']);
+    const project = await this.prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) throw new NotFoundException();
+    if (project.status !== 'PLANNING' && project.status !== 'ACTIVE') {
+      throw new BadRequestException('Chỉ đề xuất sửa kế hoạch lúc đang lập kế hoạch hoặc đang thi công');
+    }
+    let targetApproverRole: ProjectRole = 'OWNER';
+    if (member.role === 'OWNER') {
+      if (project.status === 'PLANNING') {
+        throw new BadRequestException('Đang lập kế hoạch, chủ nhà sửa trực tiếp trên màn Kế hoạch, không cần đề xuất');
+      }
+      targetApproverRole = 'MAIN_CONTRACTOR';
+    }
+    const descriptions: string[] = [];
+    for (const [i, it] of dto.items.entries()) {
+      try {
+        this.validatePayloadShape(it.type, it.payload);
+        await this.preValidate(projectId, it.type, it.payload, member.role === 'OWNER');
+        descriptions.push(await this.describe(it.type, it.payload));
+      } catch (e) {
+        throw new BadRequestException(`Thay đổi #${i + 1}: ${(e as Error).message}`);
+      }
+    }
+    const created = await this.prisma.$transaction(
+      dto.items.map((it) =>
+        this.prisma.planChangeRequest.create({
+          data: {
+            projectId,
+            requestedById: actorId,
+            targetApproverRole,
+            type: it.type,
+            payload: it.payload,
+            note: it.note ?? dto.note,
+          },
+        }),
+      ),
+    );
+    const actorLabel = member.role === 'MAIN_CONTRACTOR' ? 'Thầu chính' : 'Chủ nhà';
+    await this.activity.log(
+      projectId,
+      'PLAN_CHANGE_REQUESTED',
+      `${actorLabel} gửi ${created.length} thay đổi kế hoạch: ${descriptions.join('; ')}`.slice(0, 1000),
+      { actorId },
+    );
+    await this.notifications.notifyProject(projectId, {
+      title: `Có ${created.length} thay đổi kế hoạch chờ duyệt`,
+      body: `${actorLabel} gửi: ${descriptions.slice(0, 3).join('; ')}${descriptions.length > 3 ? `… và ${descriptions.length - 3} mục khác` : ''}.`,
+      roles: [targetApproverRole],
+      excludeUserId: actorId,
+      type: 'PLAN_CHANGE_REQUESTED',
+      data: { projectId, requestId: created[0].id },
+    });
+    return created;
+  }
+
+  /** Z1 — "Hoàn tác": người đề xuất rút lại đề xuất chưa được duyệt. */
+  async withdraw(requestId: string, actorId: string) {
+    const request = await this.prisma.planChangeRequest.findUnique({ where: { id: requestId } });
+    if (!request) throw new NotFoundException();
+    if (request.requestedById !== actorId) throw new BadRequestException('Chỉ người gửi mới rút lại được');
+    if (request.status !== 'PROPOSED') throw new BadRequestException('Đề xuất này đã được xử lý rồi');
+    return this.prisma.planChangeRequest.update({
+      where: { id: requestId },
+      data: { status: 'WITHDRAWN', decidedAt: new Date() },
+    });
   }
 
   async list(projectId: string, userId: string) {

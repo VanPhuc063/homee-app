@@ -58,8 +58,57 @@ export class PhotoReportService {
 
   /** Ảnh của 1 ngày — trả phẳng (mobile tự nhóm "Theo bước" / "Theo giờ"), kèm thông tin bước. */
   async day(projectId: string, userId: string, date: string) {
-    await this.projects.requireMember(projectId, userId);
+    const me = await this.projects.requireMember(projectId, userId);
     const { start, end } = vnDayRange(date);
+    const dayOnly = new Date(`${date}T00:00:00.000Z`);
+    // R4 — nhóm "Vật tư & nhân công": hoá đơn, clip kiểm tra vật tư và ảnh chấm công trong ngày.
+    // Không lộ đơn giá; đội trưởng không thấy hoá đơn (giống màn Vật tư).
+    const [members, materials, labor] = await Promise.all([
+      this.prisma.projectMember.findMany({ where: { projectId }, select: { userId: true, role: true } }),
+      this.prisma.materialLog.findMany({
+        where: { projectId, reportDate: dayOnly },
+        select: {
+          name: true,
+          reportedBy: userSel,
+          // Đội trưởng (thầu phụ) không xem hoá đơn — giống màn Vật tư; clip kiểm tra thì vẫn xem.
+          photos: {
+            where: me.role === 'SUB_CONTRACTOR' ? { kind: 'CLIP' } : undefined,
+            select: { id: true, objectKey: true, kind: true, createdAt: true, takenAt: true, durationSec: true },
+          },
+        },
+      }),
+      this.prisma.workforceReport.findMany({
+        where: { projectId, date: dayOnly },
+        select: { presentCount: true, sentBy: userSel, photos: { select: { id: true, objectKey: true, createdAt: true, takenAt: true } } },
+      }),
+    ]);
+    const roleOf = new Map(members.map((m) => [m.userId, m.role]));
+    const extras = [
+      ...materials.flatMap((m) =>
+        m.photos.map((p) => ({
+          id: p.id,
+          kind: p.kind === 'CLIP' ? ('MATERIAL_CLIP' as const) : ('INVOICE' as const),
+          objectKey: p.objectKey,
+          createdAt: p.createdAt,
+          takenAt: p.takenAt,
+          label: p.kind === 'CLIP' ? `Clip kiểm tra · ${m.name}` : `Hoá đơn · ${m.name}`,
+          durationSec: p.durationSec,
+          uploader: m.reportedBy,
+        })),
+      ),
+      ...labor.flatMap((r) =>
+        r.photos.map((p) => ({
+          id: p.id,
+          kind: 'LABOR' as const,
+          objectKey: p.objectKey,
+          createdAt: p.createdAt,
+          takenAt: p.takenAt,
+          label: `Chấm công · ${r.presentCount} thợ`,
+          durationSec: null,
+          uploader: r.sentBy,
+        })),
+      ),
+    ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     const items = await this.prisma.evidence.findMany({
       where: { step: { phase: { projectId } }, createdAt: { gte: start, lt: end } },
       orderBy: { createdAt: 'asc' },
@@ -88,6 +137,7 @@ export class PhotoReportService {
         commentCount: e._count.comments,
         isFixPhoto: e.fixFor.length > 0,
         uploader: e.uploader,
+        uploaderRole: roleOf.get(e.uploaderId) ?? null,
         step: {
           id: e.step.id,
           name: e.step.name,
@@ -96,6 +146,7 @@ export class PhotoReportService {
           phaseName: e.step.phase.name,
         },
       })),
+      extras,
     };
   }
 

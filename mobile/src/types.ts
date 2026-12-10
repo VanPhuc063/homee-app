@@ -665,7 +665,7 @@ export interface PlanChangeRequest {
   type: PlanChangeType;
   payload: Record<string, any>;
   note?: string | null;
-  status: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+  status: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
   targetApproverRole: ProjectRole;
   decisionNote?: string | null;
   createdAt: string;
