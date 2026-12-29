@@ -13,7 +13,7 @@ const TELEGRAM_EVENTS = [
   'Giám sát đánh giá Đạt/Không đạt',
   'Comment mới trên bước thi công',
   'Vật tư mới nhập',
-  'AI tổng kết 8 PM hàng ngày',
+  'Tổng kết báo cáo hàng tháng',
   'Cảnh báo trễ tiến độ',
 ];
 

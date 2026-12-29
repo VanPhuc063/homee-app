@@ -183,7 +183,7 @@ export default function ProjectDashboard() {
         <Feather name="trending-up" size={18} color={colors.ai} />
         <View style={{ flex: 1 }}>
           <Text style={styles.progressTitle}>Quản lý tiến độ</Text>
-          <Text style={styles.progressHint}>Chi tiết từng bước, upload PDF + AI đối chiếu</Text>
+          <Text style={styles.progressHint}>Chi tiết từng bước, kế hoạch và lịch thi công</Text>
         </View>
         <Feather name="chevron-right" size={18} color={colors.textMuted} />
       </TouchableOpacity>
